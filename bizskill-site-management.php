@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.186
+ * Version: 0.0.187
  * Author: BizSkill
  */
 
@@ -18,7 +18,7 @@ final class BSM_Site_Management {
     use BSM_Notifications;
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
-    const VERSION = '0.0.186';
+    const VERSION = '0.0.187';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2228,13 +2228,22 @@ final class BSM_Site_Management {
     }
 
 
+    private function ensure_boq_requisition_source_column() {
+        global $wpdb;
+        $table = $this->prefix.'boq_items';
+        $column = $wpdb->prepare("SHOW COLUMNS FROM $table LIKE %s", $wpdb->esc_like('requisition_source'));
+        if ($wpdb->get_var($column)) return true;
+        $wpdb->query("ALTER TABLE $table ADD COLUMN requisition_source TEXT NULL");
+        return (bool)$wpdb->get_var($column);
+    }
+
     public function ajax_boq_save() {
         global $wpdb; $site=(int)($_POST['site_id']??0); $this->boq_access($site);$this->boq_editor_upgrade();
         $prepared=(int)($_POST['prepared_by']??0);if(!$prepared||!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->prefix}users WHERE id=%d AND status='active'",$prepared)))wp_send_json_error(['message'=>'Select an active employee in Prepared By.']);
         $id=(int)($_POST['id']??0);$date=sanitize_text_field($_POST['boq_date']??'');
         $items=json_decode(wp_unslash($_POST['items']??'[]'),true);
         if(!$site||!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->prefix}sites WHERE id=%d",$site))||!preg_match('/^\d{4}-\d{2}-\d{2}$/',$date)||!is_array($items)||!count($items)||count($items)>1000) wp_send_json_error(['message'=>'Site, date and at least one item are required']);
-        if (!$this->ensure_boq_item_section_column()) wp_send_json_error(['message'=>'BOQ item database update failed']);
+        if (!$this->ensure_boq_item_section_column() || !$this->ensure_boq_requisition_source_column()) wp_send_json_error(['message'=>'BOQ item database update failed']);
         $clean=[];
         foreach($items as $item){
             $iid=(int)($item['item_id']??0);
@@ -2310,7 +2319,11 @@ final class BSM_Site_Management {
     }
     public function ajax_boq_get() {
         global $wpdb;$id=(int)($_POST['id']??0);$b=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}boqs WHERE id=%d",$id),ARRAY_A);if(!$b)wp_send_json_error(['message'=>'BOQ not found']);$this->boq_access((int)$b['site_id']);
-        $this->boq_editor_upgrade();$b['used_items']=$this->boq_used_items((int)$b['site_id']);$this->ensure_boq_item_section_column();$b['items']=$wpdb->get_results($wpdb->prepare("SELECT item_id,section,boq_qty,requisition_source FROM {$this->prefix}boq_items WHERE boq_id=%d ORDER BY id",$id),ARRAY_A);wp_send_json_success($b);
+        $this->boq_editor_upgrade();$b['used_items']=$this->boq_used_items((int)$b['site_id']);$this->ensure_boq_item_section_column();
+        $source = $this->ensure_boq_requisition_source_column() ? 'requisition_source' : 'NULL AS requisition_source';
+        $b['items']=$wpdb->get_results($wpdb->prepare("SELECT item_id,section,boq_qty,$source FROM {$this->prefix}boq_items WHERE boq_id=%d ORDER BY id",$id),ARRAY_A);
+        if ($wpdb->last_error) wp_send_json_error(['message'=>'Unable to load the BOQ items.']);
+        wp_send_json_success($b);
     }
     public function ajax_requisition_boq_items() {
         $this->verify_ajax();
@@ -4552,6 +4565,10 @@ final class BSM_Site_Management {
             register_shutdown_function(function () use ($wpdb, $boq_lock) {
                 $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $boq_lock));
             });
+            $has_boq = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}boqs WHERE site_id=%d LIMIT 1", $site));
+            if ($wpdb->last_error || ($has_boq && !$this->ensure_boq_requisition_source_column())) {
+                throw new Exception('Unable to prepare the site BOQ for approval.');
+            }
             $this->procurement_request_transaction($committed);
             $before = $this->procurement_snapshot('requisition', $id);
             $this->sp_site((int)($before['fields']['site_id'] ?? 0));
