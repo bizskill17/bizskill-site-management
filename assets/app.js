@@ -1603,23 +1603,27 @@ async function renderCompanySettings(){
   }
   App.editId=row.id||0;
   App.companySettingsRow=row;
-  const stateName=labelFor('states',row.state_id)||row.state||'-';
-  const val=v=>String(v??'').trim()!==''?esc(v):'-';
+  const hasValue=v=>String(v??'').trim()!=='';
+  const stateName=labelFor('states',row.state_id)||row.state;
   let h='<div class="bsm-settings-view-head"><div></div><button type="button" id="bsm-company-settings-edit" class="bsm-btn bsm-btn-primary">Edit</button></div>';
   h+='<div class="bsm-table-wrap bsm-company-settings-table-wrap"><table class="bsm-company-settings-table"><thead><tr><th>Particular</th><th>Details</th></tr></thead><tbody>';
-  h+=`<tr><td>Company Name</td><td>${val(row.company_name)}</td></tr>`;
-  h+=`<tr><td>Address</td><td class="bsm-preline">${val(row.address)}</td></tr>`;
-  h+=`<tr><td>City</td><td>${val(row.city)}</td></tr>`;
-  h+=`<tr><td>State</td><td>${val(stateName)}</td></tr>`;
-  h+=`<tr><td>PIN Code</td><td>${val(row.pin_code)}</td></tr>`;
-  h+=`<tr><td>GSTIN</td><td>${val(row.gstin)}</td></tr>`;
-  h+=`<tr><td>PAN</td><td>${val(row.pan)}</td></tr>`;
-  h+=`<tr><td>Phone</td><td>${val(row.phone)}</td></tr>`;
-  h+=`<tr><td>Email</td><td>${val(row.email)}${BSM.currentUser?.is_admin?' <span id="bsm-po-gmail-settings" role="status">Checking Gmail connection…</span>':''}</td></tr>`;
-  h+=`<tr><td>Company Logo</td><td>${row.logo_url?`<img class="bsm-company-settings-logo-view" src="${esc(row.logo_url)}" alt="Company Logo">`:'-'}</td></tr>`;
-  h+=`<tr><td>UPI QR</td><td>${row.upi_qr_url?`<img class="bsm-company-settings-logo-view" src="${esc(row.upi_qr_url)}" alt="UPI QR">`:'-'}</td></tr>`;
-  h+=`<tr><td>Bank Details</td><td>${[row.bank_account_holder&&`Account Holder: ${row.bank_account_holder}`,row.bank_name&&`Bank: ${row.bank_name}`,row.bank_branch&&`Branch: ${row.bank_branch}`,row.bank_ifsc&&`IFSC: ${row.bank_ifsc}`,row.bank_account_no&&`Account No.: ${row.bank_account_no}`].filter(Boolean).map(esc).join('<br>')||'-'}</td></tr>`;
-  h+=`<tr><td>PDF Theme Color</td><td>${row.pdf_theme_color?`<span style="display:inline-block;width:18px;height:18px;border-radius:4px;vertical-align:middle;background:${esc(row.pdf_theme_color)};border:1px solid #bbb;margin-right:8px"></span>${['#000000','#000','black'].includes(String(row.pdf_theme_color).trim().toLowerCase())?'Black':esc(row.pdf_theme_color)}`:'Auto from Company Logo'}</td></tr>`;
+  for(const [label,value] of [
+    ['Company Name',row.company_name],['Address',row.address],['City',row.city],
+    ['State',stateName],['PIN Code',row.pin_code],['GSTIN',row.gstin],['PAN',row.pan],['Phone',row.phone]
+  ]){
+    if(hasValue(value)) h+=`<tr><td>${label}</td><td${label==='Address'?' class="bsm-preline"':''}>${esc(value)}</td></tr>`;
+  }
+  const gmailStatus=BSM.currentUser?.is_admin?' <span id="bsm-po-gmail-settings" role="status">Checking Gmail connection…</span>':'';
+  if(hasValue(row.email)||gmailStatus) h+=`<tr><td>Email</td><td>${hasValue(row.email)?esc(row.email):''}${gmailStatus}</td></tr>`;
+  for(const [label,url] of [['Company Logo',row.logo_url],['UPI QR',row.upi_qr_url]]){
+    if(hasValue(url)) h+=`<tr><td>${label}</td><td><img class="bsm-company-settings-logo-view" src="${esc(url)}" alt="${label}"></td></tr>`;
+  }
+  const bankDetails=[
+    ['Account Holder',row.bank_account_holder],['Bank',row.bank_name],['Branch',row.bank_branch],
+    ['IFSC',row.bank_ifsc],['Account No.',row.bank_account_no]
+  ].filter(([,value])=>hasValue(value)).map(([label,value])=>esc(`${label}: ${value}`));
+  if(bankDetails.length) h+=`<tr><td>Bank Details</td><td>${bankDetails.join('<br>')}</td></tr>`;
+  if(hasValue(row.pdf_theme_color)) h+=`<tr><td>PDF Theme Color</td><td><span style="display:inline-block;width:18px;height:18px;border-radius:4px;vertical-align:middle;background:${esc(row.pdf_theme_color)};border:1px solid #bbb;margin-right:8px"></span>${['#000000','#000','black'].includes(String(row.pdf_theme_color).trim().toLowerCase())?'Black':esc(row.pdf_theme_color)}</td></tr>`;
 
   h+='</tbody></table></div>';
   $('.bsm-settings-panel').html(h);
