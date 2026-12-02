@@ -1906,6 +1906,11 @@ async function openForm(key,id=0,{showModal=true}={}){
     const entryBy=id?(row.created_by_name||BSM.currentUser?.name||''):(BSM.currentUser?.name||'');
     $('#bsm-form-fields .bsm-display-created_by_display').val(entryBy);
   }
+  if(key==='site_expenses'){
+    const billPhotos=(row._documents||[]).filter(d=>String(d.document_type||'').toLowerCase()==='bill photo');
+    const existingBillPhotos=billPhotos.map(d=>`<a href="${esc(d.file_url)}" target="_blank" rel="noopener">${esc(d.original_filename||'Bill Photo')} ↗</a>`).join('<br>');
+    $('#bsm-form-fields').append(`<label class="wide"><span class="bsm-field-label">Upload Bill Photo</span><input type="file" id="bsm-expense-bill-photo" accept="image/jpeg,image/png,image/webp">${existingBillPhotos?`<div class="bsm-payment-existing-doc">${existingBillPhotos}</div>`:''}<small class="bsm-small-muted">Optional. JPG, PNG or WebP, up to 10 MB.</small></label>`);
+  }
   if(key==='vendor_payments'){
     updatePaymentFormVisibility();
     const paymentDocs=(row._documents||[]).filter(d=>String(d.document_type||'').toLowerCase()==='payment document');
@@ -2879,6 +2884,8 @@ async function saveForm(){
   }
   const dispatchPhoto=key==='material_dispatches'?($('#bsm-dispatch-photo')[0]?.files?.[0]||null):null;
   if(dispatchPhoto&&(!['image/jpeg','image/png','image/webp'].includes(dispatchPhoto.type)||dispatchPhoto.size>10*1024*1024)){showToast('Choose a JPG, PNG or WebP photo up to 10 MB.',true);return;}
+  const expenseBillPhoto=key==='site_expenses'?($('#bsm-expense-bill-photo')[0]?.files?.[0]||null):null;
+  if(expenseBillPhoto&&(!['image/jpeg','image/png','image/webp'].includes(expenseBillPhoto.type)||expenseBillPhoto.size>10*1024*1024)){showToast('Choose a JPG, PNG or WebP bill photo up to 10 MB.',true);return;}
   const contractorDocFile=(key==='contractor_bills')?($('#bsm-contractor-doc-file')[0]?.files?.[0]||null):null;
   const contractorPaymentPhoto=(key==='contractor_advances')?($('#bsm-contractor-payment-photo')[0]?.files?.[0]||null):null;
   const paymentDocumentFile=(key==='vendor_payments')?($('#bsm-payment-document-file')[0]?.files?.[0]||null):null;
@@ -2889,6 +2896,14 @@ async function saveForm(){
   if(key==='site_consumptions'){$('#bsm-lines-body .bsm-line').each(function(){const file=$(this).find('.bsm-consumption-document-file')[0]?.files?.[0]||null;const itemId=$(this).find('[name="item_id"]').val()||'';if(file&&itemId)consumptionItemDocs.push({item_id:String(itemId),file});});}
   const r=await ajax('bsm_save',{module:key,data:JSON.stringify(data)}); if(r.success){
     let uploadFailed=false;
+    if(expenseBillPhoto && r.data?.id){
+      try{
+        const fd=new FormData();
+        fd.append('action','bsm_upload');fd.append('nonce',BSM.nonce);fd.append('module','site_expenses');fd.append('reference_id',r.data.id);fd.append('document_type','Bill Photo');fd.append('file',expenseBillPhoto);
+        const ur=await $.ajax({url:BSM.ajax,method:'POST',data:fd,processData:false,contentType:false});
+        if(!ur.success) uploadFailed=true;
+      }catch(e){uploadFailed=true;}
+    }
     if(paymentDocumentFile && r.data?.id){
       try{
         const fd=new FormData();
@@ -5125,4 +5140,3 @@ jQuery(document).on('click','.bsm-contractor-outstanding-payment',function(){win
 
 
 /* PO comparison is displayed above the item grid. */
-
