@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.185
+ * Version: 0.0.186
  * Author: BizSkill
  */
 
@@ -18,7 +18,7 @@ final class BSM_Site_Management {
     use BSM_Notifications;
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
-    const VERSION = '0.0.185';
+    const VERSION = '0.0.186';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -1518,7 +1518,7 @@ final class BSM_Site_Management {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, boq_no VARCHAR(80) NOT NULL, boq_date DATE NOT NULL, site_id BIGINT UNSIGNED NOT NULL, section VARCHAR(190) NOT NULL DEFAULT '', boq_name VARCHAR(190) NOT NULL, remarks TEXT NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY(id), UNIQUE KEY boq_no(boq_no), KEY site_id(site_id)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}boq_items (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, boq_id BIGINT UNSIGNED NOT NULL, item_id BIGINT UNSIGNED NOT NULL, section VARCHAR(190) NOT NULL DEFAULT '', unit_id BIGINT UNSIGNED NULL, boq_qty DECIMAL(18,2) NOT NULL DEFAULT 0, PRIMARY KEY(id), UNIQUE KEY boq_item(boq_id,item_id), KEY item_id(item_id)
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, boq_id BIGINT UNSIGNED NOT NULL, item_id BIGINT UNSIGNED NOT NULL, section VARCHAR(190) NOT NULL DEFAULT '', unit_id BIGINT UNSIGNED NULL, boq_qty DECIMAL(18,2) NOT NULL DEFAULT 0, requisition_source TEXT NULL, PRIMARY KEY(id), UNIQUE KEY boq_item(boq_id,item_id), KEY item_id(item_id)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}material_requisitions (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, requisition_no VARCHAR(80), site_id BIGINT UNSIGNED NOT NULL, requisition_date DATE NOT NULL, required_date DATE NULL, requested_by BIGINT UNSIGNED, remarks TEXT, approval_remarks TEXT, status VARCHAR(30) DEFAULT 'pending_approval', approved_by BIGINT UNSIGNED NULL, approved_at DATETIME NULL, created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY requisition_no(requisition_no), KEY site_id(site_id)
@@ -2255,7 +2255,8 @@ final class BSM_Site_Management {
             if(!$old)wp_send_json_error(['message'=>'BOQ not found']);
             $this->boq_access((int)$old['site_id']);
             $used=$this->boq_used_items((int)$old['site_id']);
-            $existing=$wpdb->get_results($wpdb->prepare("SELECT item_id,SUM(boq_qty) qty FROM $it WHERE boq_id=%d GROUP BY item_id",$id),ARRAY_A)?:[];
+            $existing=$wpdb->get_results($wpdb->prepare("SELECT item_id,SUM(boq_qty) qty,MAX(requisition_source) requisition_source FROM $it WHERE boq_id=%d GROUP BY item_id",$id),ARRAY_A)?:[];
+            foreach($existing as $line)if(isset($clean[$line['item_id']])&&!empty($line['requisition_source']))$clean[$line['item_id']]['requisition_source']=$line['requisition_source'];
             foreach($existing as $line)if(in_array((int)$line['item_id'],$used,true)){
                 if($site!==(int)$old['site_id']||!isset($clean[$line['item_id']])||abs($clean[$line['item_id']]['boq_qty']-(float)$line['qty'])>0.001)wp_send_json_error(['message'=>'Items already used in a requisition and their Site cannot be changed or removed.']);
             }
@@ -2302,12 +2303,14 @@ final class BSM_Site_Management {
 
     public function ajax_boq_delete() {
         global $wpdb;$id=(int)($_POST['id']??0);$b=$wpdb->get_row($wpdb->prepare("SELECT site_id FROM {$this->prefix}boqs WHERE id=%d",$id),ARRAY_A);if(!$b)wp_send_json_error(['message'=>'BOQ not found']);$this->boq_access((int)$b['site_id']);
+        try{$lock=$this->ops_lock('boq_site_'.(int)$b['site_id']);}catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+        register_shutdown_function(function()use($wpdb,$lock){$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));});
         $used=$this->boq_used_items((int)$b['site_id']);$items=$wpdb->get_col($wpdb->prepare("SELECT item_id FROM {$this->prefix}boq_items WHERE boq_id=%d",$id));if(array_intersect($used,array_map('intval',$items?:[])))wp_send_json_error(['message'=>'This BOQ contains items used in requisitions and cannot be deleted.']);
         $wpdb->delete($this->prefix.'boq_items',['boq_id'=>$id]);$wpdb->delete($this->prefix.'boqs',['id'=>$id]);wp_send_json_success();
     }
     public function ajax_boq_get() {
         global $wpdb;$id=(int)($_POST['id']??0);$b=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}boqs WHERE id=%d",$id),ARRAY_A);if(!$b)wp_send_json_error(['message'=>'BOQ not found']);$this->boq_access((int)$b['site_id']);
-        $this->boq_editor_upgrade();$b['used_items']=$this->boq_used_items((int)$b['site_id']);$this->ensure_boq_item_section_column();$b['items']=$wpdb->get_results($wpdb->prepare("SELECT item_id,section,boq_qty FROM {$this->prefix}boq_items WHERE boq_id=%d ORDER BY id",$id),ARRAY_A);wp_send_json_success($b);
+        $this->boq_editor_upgrade();$b['used_items']=$this->boq_used_items((int)$b['site_id']);$this->ensure_boq_item_section_column();$b['items']=$wpdb->get_results($wpdb->prepare("SELECT item_id,section,boq_qty,requisition_source FROM {$this->prefix}boq_items WHERE boq_id=%d ORDER BY id",$id),ARRAY_A);wp_send_json_success($b);
     }
     public function ajax_requisition_boq_items() {
         $this->verify_ajax();
@@ -4500,6 +4503,39 @@ final class BSM_Site_Management {
         });
     }
 
+    private function boq_add_approved_requisition_items($site, $id, $number, $approved_at, $line_ids) {
+        global $wpdb;
+        $p = $this->prefix;
+        $boqs = $wpdb->get_col($wpdb->prepare("SELECT id FROM {$p}boqs WHERE site_id=%d ORDER BY id", $site));
+        if ($wpdb->last_error) throw new Exception('Unable to check the site BOQ.');
+        if (!$boqs || !$line_ids) return;
+        $target = (int)$boqs[0];
+        $source = wp_json_encode([
+            'requisition' => $number,
+            'approver' => $this->nt_name(get_current_user_id(), true),
+            'approved_at' => $this->requisition_approved_date($approved_at),
+        ]);
+        if ($source === false) throw new Exception('Unable to record the requisition source.');
+        $ids = implode(',', array_map('intval', $line_ids));
+        $items = $wpdb->get_results($wpdb->prepare(
+            "SELECT ri.item_id, SUM(ri.approved_qty) qty, COALESCE(NULLIF(MIN(ri.unit_id),0), MAX(i.unit_id)) unit_id
+             FROM {$p}material_requisition_items ri LEFT JOIN {$p}items i ON i.id=ri.item_id
+             WHERE ri.requisition_id=%d AND ri.id IN ($ids) AND ri.approved_qty>0
+               AND NOT EXISTS (
+                   SELECT 1 FROM {$p}boq_items bi JOIN {$p}boqs b ON b.id=bi.boq_id
+                   WHERE b.site_id=%d AND bi.item_id=ri.item_id
+               ) GROUP BY ri.item_id", $id, $site
+        ), ARRAY_A);
+        if ($wpdb->last_error) throw new Exception('Unable to check which approved items are missing from the BOQ.');
+        foreach ($items as $item) {
+            $this->sp_write($wpdb->insert($p.'boq_items', [
+                'boq_id'=>$target, 'item_id'=>(int)$item['item_id'], 'unit_id'=>$item['unit_id'],
+                'boq_qty'=>$item['qty'], 'requisition_source'=>$source,
+            ]));
+        }
+        if ($items) $this->sp_write($wpdb->update($p.'boqs', ['updated_at'=>current_time('mysql')], ['id'=>$target]));
+    }
+
     public function ajax_requisition_approval_save(){
         $this->verify_ajax();
         $this->migrate_requisition_table();
@@ -4509,6 +4545,12 @@ final class BSM_Site_Management {
             $lock = $this->ops_lock('site_procurement');
             register_shutdown_function(function () use ($wpdb, $lock) {
                 $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+            });
+            $site = (int)$wpdb->get_var($wpdb->prepare("SELECT site_id FROM {$p}material_requisitions WHERE id=%d", $id));
+            $this->sp_site($site);
+            $boq_lock = $this->ops_lock('boq_site_'.$site);
+            register_shutdown_function(function () use ($wpdb, $boq_lock) {
+                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $boq_lock));
             });
             $this->procurement_request_transaction($committed);
             $before = $this->procurement_snapshot('requisition', $id);
@@ -4524,22 +4566,28 @@ final class BSM_Site_Management {
         if(!is_array($items)||!count($items)||count($items)>1000) wp_send_json_error(['message'=>'No items found']);
 
         $total_approved=0.0;
+        $approved_line_ids=[];
+        $seen=[];
         foreach($items as $it){
             $iid=(int)($it['id']??0); $aq=(float)($it['approved_qty']??0);
-            $rq=(float)$wpdb->get_var($wpdb->prepare("SELECT requested_qty FROM {$p}material_requisition_items WHERE id=%d AND requisition_id=%d",$iid,$id));
-            if($aq<0 || $aq>$rq+0.0001) wp_send_json_error(['message'=>'Approved Qty cannot exceed Requested Qty']);
+            if (!$iid || isset($seen[$iid]) || !is_finite($aq)) wp_send_json_error(['message'=>'Invalid or duplicate requisition row.']);
+            $seen[$iid]=true;
+            $rq=$wpdb->get_var($wpdb->prepare("SELECT requested_qty FROM {$p}material_requisition_items WHERE id=%d AND requisition_id=%d",$iid,$id));
+            if($rq===null || $aq<0 || $aq>(float)$rq+0.0001) wp_send_json_error(['message'=>'Approved Qty cannot exceed Requested Qty']);
             $rejected=max(0,$rq-$aq);
             $ok=$wpdb->update($p.'material_requisition_items',['approved_qty'=>$aq,'rejected_qty'=>$rejected],['id'=>$iid,'requisition_id'=>$id]);
             if($ok===false) wp_send_json_error(['message'=>'Unable to save item approval: '.$wpdb->last_error]);
-            $total_approved += $aq;
+            if (round($aq,2)>0) $approved_line_ids[]=$iid;
+            $total_approved += round($aq,2);
         }
 
         $final_status = $total_approved > 0.0001 ? 'approved' : 'rejected';
+        $approved_at=current_time('mysql');
         $updated=$wpdb->update($p.'material_requisitions',[
             'status'=>$final_status,
             'approval_remarks'=>'',
             'approved_by'=>get_current_user_id(),
-            'approved_at'=>current_time('mysql'),
+            'approved_at'=>$approved_at,
             'updated_at'=>current_time('mysql')
         ],['id'=>$id]);
         if($updated===false) wp_send_json_error(['message'=>'Unable to update requisition status: '.$wpdb->last_error]);
@@ -4547,6 +4595,7 @@ final class BSM_Site_Management {
         if($saved_status!==$final_status) wp_send_json_error(['message'=>'Requisition status was not updated. Please try again.']);
 
         try {
+            if ($final_status === 'approved') $this->boq_add_approved_requisition_items($site, $id, $before['fields']['requisition_no'], $approved_at, $approved_line_ids);
             $this->procurement_record_change('requisition', $id, $before, ucfirst($final_status));
             $this->sp_write($wpdb->query('COMMIT'));
             $committed = true;
