@@ -374,7 +374,7 @@ function boqNum(v){return Number(v||0).toLocaleString('en-IN',{maximumFractionDi
 function boqNameKey(v){return String(v||'').trim().replace(/\s+/gu,' ').toLocaleLowerCase();}
 function boqItemRow(item={}){
  const master=(App.options.items||[]).find(x=>String(x.id)===String(item.item_id)),name=item.item_name??master?.label??'',locked=(App.boqUsedItems||[]).map(String).includes(String(item.item_id));
- return `<tr class="bsm-boq-row" data-item="${esc(item.item_id||'')}" data-locked="${locked?1:0}"><td class="boq-order"><span class="boq-number"></span></td><td><input class="bsm-boq-name" list="bsm-boq-item-list" value="${esc(name)}" required ${locked?'readonly':''} aria-label="Item Name" autocomplete="off"></td><td><input class="bsm-boq-qty num" type="number" min="0.01" step="0.01" required value="${esc(item.boq_qty??'')}" ${locked?'readonly':''} aria-label="Quantity"></td><td><select class="bsm-boq-unit" disabled aria-label="Unit"><option value="${esc(master?.unit_id||'')}">${esc(labelFor('units',master?.unit_id)||'—')}</option></select></td><td class="boq-check"></td><td><div class="boq-row-actions"><button type="button" class="bsm-icon-btn boq-add-row" title="Add row below" aria-label="Add row below">+</button><button type="button" class="bsm-icon-btn bsm-boq-remove" title="Delete row" aria-label="Delete row" ${locked?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button></div></td></tr>`;
+ return `<tr class="bsm-boq-row" data-item="${esc(item.item_id||'')}" data-locked="${locked?1:0}" data-source="${esc(String(item.requisition_source||'')).replace(/"/g,'&quot;')}"><td class="boq-order"><span class="boq-number"></span></td><td><input class="bsm-boq-name" list="bsm-boq-item-list" value="${esc(name)}" required ${locked?'readonly':''} aria-label="Item Name" autocomplete="off"></td><td><input class="bsm-boq-qty num" type="number" min="0.01" step="0.01" required value="${esc(item.boq_qty??'')}" ${locked?'readonly':''} aria-label="Quantity"></td><td><select class="bsm-boq-unit" disabled aria-label="Unit"><option value="${esc(master?.unit_id||'')}">${esc(labelFor('units',master?.unit_id)||'—')}</option></select></td><td class="boq-check"></td><td><div class="boq-row-actions"><button type="button" class="bsm-icon-btn boq-add-row" title="Add row below" aria-label="Add row below">+</button><button type="button" class="bsm-icon-btn bsm-boq-remove" title="Delete row" aria-label="Delete row" ${locked?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button></div></td></tr>`;
 }
 function bsmBoqSiteUI(){const has=!!$('#bsm-boq-site').val();$('#bsm-boq-template').prop('disabled',false);$('#bsm-boq-upload').prop('disabled',!!App.boqSiteLocked);}
 function syncBoqRows(){
@@ -386,7 +386,14 @@ function syncBoqRows(){
   let status=locked?'<span class="boq-status boq-used">Used in requisition</span>':master?'<span class="boq-status boq-matched">✓ Matched</span>':key?'<span class="boq-status boq-unresolved">'+(matches.length>1?'Multiple matches':'Not in Item Master')+'</span>':'';
   if(duplicate)status='<span class="boq-status boq-unresolved">Duplicate item</span>';
   if(key&&!master&&!locked&&!duplicate){if(matches.length>1)status+=`<select class="boq-resolve" aria-label="Choose matching item"><option value="">Choose item</option>${matches.map(x=>`<option value="${esc(x.id)}">${esc(x.label)} · ${esc(labelFor('units',x.unit_id))} (#${esc(x.id)})</option>`).join('')}</select>`;else if(canManageMaster('items'))status+=' <button type="button" class="bsm-btn bsm-btn-small boq-add-master">+ Add Item</button>';}
-  $r.find('.boq-check').html(status);$name.attr('aria-invalid',!master||!!duplicate);const ok=master&&master.unit_id&&!duplicate&&Number.isFinite(qty)&&qty>0;$r.find('.bsm-boq-qty').attr('aria-invalid',!Number.isFinite(qty)||qty<=0);if(!ok)valid=false;
+  const $check=$r.find('.boq-check').html(status);
+  if(master&&!duplicate&&$r.attr('data-source')){
+   try{
+    const source=JSON.parse($r.attr('data-source'));
+    $('<span>',{class:'boq-status boq-used',text:'Added from Requisition'}).appendTo($check);
+    $('<div>',{text:[source.requisition,source.approver,source.approved_at].filter(Boolean).join(' · ')}).appendTo($check);
+   }catch{}
+  }$name.attr('aria-invalid',!master||!!duplicate);const ok=master&&master.unit_id&&!duplicate&&Number.isFinite(qty)&&qty>0;$r.find('.bsm-boq-qty').attr('aria-invalid',!Number.isFinite(qty)||qty<=0);if(!ok)valid=false;
  });
  $('#boq-save').prop('disabled',!valid||!$('#bsm-boq-site').val()||!$('#bsm-boq-prepared').val());
 }
