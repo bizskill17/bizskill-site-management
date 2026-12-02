@@ -2268,7 +2268,7 @@ final class BSM_Site_Management {
             $existing=$wpdb->get_results($wpdb->prepare("SELECT item_id,SUM(boq_qty) qty,MAX(requisition_source) requisition_source FROM $it WHERE boq_id=%d GROUP BY item_id",$id),ARRAY_A)?:[];
             foreach($existing as $line)if(isset($clean[$line['item_id']])&&!empty($line['requisition_source']))$clean[$line['item_id']]['requisition_source']=$line['requisition_source'];
             foreach($existing as $line)if(in_array((int)$line['item_id'],$used,true)){
-                if($site!==(int)$old['site_id']||!isset($clean[$line['item_id']])||abs($clean[$line['item_id']]['boq_qty']-(float)$line['qty'])>0.001)wp_send_json_error(['message'=>'Items already used in a requisition and their Site cannot be changed or removed.']);
+                if($site!==(int)$old['site_id']||!isset($clean[$line['item_id']]))wp_send_json_error(['message'=>'Items already used in a requisition cannot be replaced, removed, or moved to another Site.']);
             }
         }
         if((!$id||(int)$old['site_id']!==$site)&&$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE site_id=%d AND id<>%d LIMIT 1",$site,$id)))wp_send_json_error(['message'=>'A BOQ already exists for this Site. Edit it from BOQ Master.']);
