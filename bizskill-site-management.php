@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.187
+ * Version: 0.0.188
  * Author: BizSkill
  */
 
@@ -18,7 +18,7 @@ final class BSM_Site_Management {
     use BSM_Notifications;
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
-    const VERSION = '0.0.187';
+    const VERSION = '0.0.188';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -135,6 +135,7 @@ final class BSM_Site_Management {
         add_action('wp_ajax_bsm_salary_slips', [$this, 'ajax_salary_slips']);
         add_action('wp_ajax_bsm_pending_approval', [$this, 'ajax_pending_approval']);
         add_action('wp_ajax_bsm_requisition_approval_get', [$this, 'ajax_requisition_approval_get']);
+        add_action('wp_ajax_bsm_sync_requisition_boq', [$this, 'ajax_sync_requisition_boq']);
         add_action('wp_ajax_bsm_requisition_approval_save', [$this, 'ajax_requisition_approval_save']);
         add_action('wp_ajax_bsm_pending_dispatch', [$this, 'ajax_pending_dispatch']);
         add_action('wp_ajax_bsm_dispatch_source_stock', [$this, 'ajax_dispatch_source_stock']);
@@ -4516,16 +4517,47 @@ final class BSM_Site_Management {
         });
     }
 
-    private function boq_add_approved_requisition_items($site, $id, $number, $approved_at, $line_ids) {
+    public function ajax_sync_requisition_boq() {
+        $this->verify_ajax();
+        if (!$this->nt_admin()) wp_send_json_error(['message'=>'Administrator access required.'],403);
+        global $wpdb;
+        $p=$this->prefix;
+        $id=absint($_POST['id']??0);
+        $locks=[];
+        try {
+            $locks[]=$this->ops_lock('site_procurement');
+            $req=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$p}material_requisitions WHERE id=%d",$id),ARRAY_A);
+            if (!$req || $req['status']!=='approved' || empty($req['approved_at'])) throw new Exception('Select an approved requisition.');
+            $site=(int)$req['site_id'];
+            $this->sp_site($site);
+            $locks[]=$this->ops_lock('boq_site_'.$site);
+            if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}boqs WHERE site_id=%d LIMIT 1",$site))) throw new Exception('This site has no existing BOQ.');
+            if (!$this->ensure_boq_requisition_source_column()) throw new Exception('Unable to prepare the site BOQ.');
+            $this->sp_write($wpdb->query('START TRANSACTION'));
+            $lines=$wpdb->get_col($wpdb->prepare("SELECT id FROM {$p}material_requisition_items WHERE requisition_id=%d AND approved_qty>0",$id));
+            if ($wpdb->last_error) throw new Exception('Unable to read approved requisition items.');
+            $added=$this->boq_add_approved_requisition_items($site,$id,$req['requisition_no'],$req['approved_at'],$lines,(int)$req['approved_by']);
+            $this->sp_write($wpdb->query('COMMIT'));
+        } catch (Throwable $error) {
+            $wpdb->query('ROLLBACK');
+            $failure=$error->getMessage();
+        } finally {
+            foreach (array_reverse($locks) as $lock) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+        }
+        if (isset($failure)) wp_send_json_error(['message'=>$failure]);
+        wp_send_json_success(['message'=>$added ? $added.' item(s) added to the site BOQ.' : 'All approved items are already in the site BOQ.']);
+    }
+
+    private function boq_add_approved_requisition_items($site, $id, $number, $approved_at, $line_ids, $approver = null) {
         global $wpdb;
         $p = $this->prefix;
         $boqs = $wpdb->get_col($wpdb->prepare("SELECT id FROM {$p}boqs WHERE site_id=%d ORDER BY id", $site));
         if ($wpdb->last_error) throw new Exception('Unable to check the site BOQ.');
-        if (!$boqs || !$line_ids) return;
+        if (!$boqs || !$line_ids) return 0;
         $target = (int)$boqs[0];
         $source = wp_json_encode([
             'requisition' => $number,
-            'approver' => $this->nt_name(get_current_user_id(), true),
+            'approver' => $this->nt_name($approver ?? get_current_user_id(), true),
             'approved_at' => $this->requisition_approved_date($approved_at),
         ]);
         if ($source === false) throw new Exception('Unable to record the requisition source.');
@@ -4547,6 +4579,7 @@ final class BSM_Site_Management {
             ]));
         }
         if ($items) $this->sp_write($wpdb->update($p.'boqs', ['updated_at'=>current_time('mysql')], ['id'=>$target]));
+        return count($items);
     }
 
     public function ajax_requisition_approval_save(){
