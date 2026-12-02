@@ -3456,7 +3456,34 @@ final class BSM_Site_Management {
                 if(!isset($data[$f]) || trim((string)$data[$f])==='') wp_send_json_error(['message'=>$label.' is required']);
             }
         }
-        if($key==='items'){unset($data['opening_qty'],$data['opening_rate']);}
+        if ($key === 'items') {
+            unset($data['opening_qty'], $data['opening_rate']);
+            $normalize = static function ($value) {
+                return trim(preg_replace('/[\s\p{Z}]+/u', ' ', sanitize_text_field((string)$value)));
+            };
+            $fold = static function ($value) use ($normalize) {
+                $name = $normalize($value);
+                return function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+            };
+            $data['item_name'] = $normalize($data['item_name'] ?? '');
+            if ($data['item_name'] === '') wp_send_json_error(['message'=>'Item Name is required.','field'=>'item_name']);
+            try {
+                $item_name_lock = $this->ops_lock('item_names');
+            } catch (Throwable $error) {
+                wp_send_json_error(['message'=>$error->getMessage()]);
+            }
+            register_shutdown_function(static function () use ($wpdb, $item_name_lock) {
+                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $item_name_lock));
+            });
+            $existing_names = $wpdb->get_col($wpdb->prepare("SELECT item_name FROM {$this->prefix}items WHERE id<>%d", $id));
+            if ($wpdb->last_error) wp_send_json_error(['message'=>'Unable to check existing item names. Please retry.','field'=>'item_name']);
+            $name = $fold($data['item_name']);
+            foreach ($existing_names as $existing_name) {
+                if ($fold($existing_name) === $name) {
+                    wp_send_json_error(['message'=>'This item name already exists. Select the existing item or use a different name.','field'=>'item_name']);
+                }
+            }
+        }
         if($key==='vendors'){
             // Supplier GST Type is no longer editable; retain existing tax settings.
             unset($data['gst_type']);
