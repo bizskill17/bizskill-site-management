@@ -2035,9 +2035,11 @@ final class BSM_Site_Management {
             return $display_prefix.'-'.str_replace('-', '/', $fy).'-'.str_pad($n,5,'0',STR_PAD_LEFT);
         }
         if ($module === 'purchase_orders') {
-            $display_prefix='PO';
+            $display_prefix='AC/GHY/PO';
             if (!empty($row) && ($row['prefix'] ?? '') !== $display_prefix) $wpdb->update($t,['prefix'=>$display_prefix],['id'=>$row['id']]);
-            return $display_prefix.'-'.str_replace('-', '/', $fy).'-'.str_pad($n,5,'0',STR_PAD_LEFT);
+            [$start_year, $end_year] = explode('-', $fy);
+            $display_fy = '20'.$start_year.'-20'.$end_year;
+            return $display_prefix.'/'.$display_fy.'/'.str_pad($n,3,'0',STR_PAD_LEFT);
         }
         if (in_array($module, ['material_requisitions','material_dispatches','site_receipts','site_consumptions','material_returns'], true)) {
             $display_prefix = ($module === 'material_dispatches') ? 'DIS' : (($module === 'site_receipts') ? 'R' : (($module === 'site_consumptions') ? 'C' : (($module === 'material_returns') ? 'R' : 'REQ')));
