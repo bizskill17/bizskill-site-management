@@ -27,6 +27,7 @@ if ($bsm_company_name === '') {
                 </div>
             </label>
             <button type="submit" class="bsm-btn bsm-btn-primary">Login</button>
+            <a class="bsm-forgot-password" href="<?php echo esc_url(wp_lostpassword_url(home_url('/'))); ?>">Forgot Password?</a>
             <div class="bsm-form-msg"></div>
         </form>
     </div>
