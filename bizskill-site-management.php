@@ -171,14 +171,29 @@ final class BSM_Site_Management {
     }
 
     public function brand_password_reset_page() {
-        echo '<style>#login h1{display:none!important}.bsm-reset-brand{margin:0 auto 24px;text-align:center}.bsm-reset-brand img{display:block;width:auto;height:auto;max-width:260px;max-height:120px;margin:0 auto;object-fit:contain}</style>';
+        echo '<style>
+            body.login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f3f7ff}
+            body.login #login{box-sizing:border-box;width:min(524px,calc(100% - 32px));margin:24px auto;padding:32px;background:#fff;border:1px solid #8bbcff;border-radius:18px;box-shadow:0 12px 36px rgba(20,70,140,.08)}
+            #login h1,#login #nav,#login #backtoblog{display:none!important}
+            .bsm-reset-brand{margin:0 auto 24px;text-align:center}
+            .bsm-reset-brand img{display:block;width:auto;height:auto;max-width:260px;max-height:120px;margin:0 auto;object-fit:contain}
+            #login .message,#login .notice,#login .success{margin:0 0 16px;padding:14px 16px;border-left:4px solid #2864e8;background:#f5f9ff;box-shadow:none}
+            #login form{margin:0;padding:18px 20px;border:1px solid #d7e4f5;border-radius:10px;box-shadow:none}
+            #login form label{color:#26384d;font-size:14px}
+            #login form input[type=text],#login form input[type=password]{box-sizing:border-box;width:100%;min-height:48px;margin:6px 0 14px;padding:10px 12px;border:1px solid #8bbcff;border-radius:8px;box-shadow:none}
+            #login .submit{margin:8px 0 0}
+            #login .button-primary{float:none;width:100%;min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:#1769ff;box-shadow:0 4px 12px rgba(23,105,255,.2);text-shadow:none}
+            #login .button-primary:hover{background:#0f55db}
+            #login .bsm-reset-brand+ .message{margin-top:0}
+            #login .bsm-reset-brand~p{margin:16px 0 0;text-align:center}
+        </style>';
     }
 
     public function show_password_reset_logo() {
         global $wpdb;
         $logo = trim((string)$wpdb->get_var("SELECT logo_url FROM {$this->prefix}company_settings ORDER BY id DESC LIMIT 1"));
         if ($logo === '') return;
-        echo '<div class="bsm-reset-brand"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '"><img src="' . esc_url($logo) . '" alt="Allied Construction"></a></div>';
+        echo '<div class="bsm-reset-brand"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '"><img src="' . esc_attr($logo) . '" alt="Allied Construction"></a></div>';
     }
 
     public function password_reset_site_link() {
