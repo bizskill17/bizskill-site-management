@@ -173,9 +173,9 @@ final class BSM_Site_Management {
     public function brand_password_reset_page() {
         echo '<style>
             body.login{min-height:100vh;display:block;background:#f3f7ff;padding:1px 0 28px}
-            body.login #login{box-sizing:border-box;width:min(524px,calc(100% - 32px));margin:0 auto 16px;padding:32px;background:#fff;border:1px solid #8bbcff;border-radius:18px;box-shadow:0 12px 36px rgba(20,70,140,.08)}
+            body.login #login{box-sizing:border-box;width:min(524px,calc(100% - 32px));margin:8vh auto 16px;padding:32px;background:#fff;border:1px solid #8bbcff;border-radius:18px;box-shadow:0 12px 36px rgba(20,70,140,.08)}
             #login h1,#login #nav,#login #backtoblog{display:none!important}
-            .bsm-reset-brand{margin:8vh auto 18px;text-align:center}
+            .bsm-reset-brand{margin:0 auto 18px;text-align:center}
             .bsm-reset-brand img{display:block;width:auto;height:auto;max-width:260px;max-height:120px;margin:0 auto;object-fit:contain}
             #login .message,#login .notice,#login .success{margin:0 0 16px;padding:14px 16px;border-left:4px solid #2864e8;background:#f5f9ff;box-shadow:none}
             #login form{margin:0;padding:18px 20px;border:1px solid #d7e4f5;border-radius:10px;box-shadow:none}
@@ -188,6 +188,7 @@ final class BSM_Site_Management {
             #login .bsm-reset-back-link a{color:#1769ff;text-decoration:none}
             #login .bsm-reset-back-link a:hover{text-decoration:underline}
         </style>';
+        echo '<script>document.addEventListener("DOMContentLoaded",function(){var logo=document.querySelector(".bsm-reset-brand"),card=document.getElementById("login");if(logo&&card)card.insertBefore(logo,card.firstChild);});</script>';
     }
 
     public function show_password_reset_logo() {
