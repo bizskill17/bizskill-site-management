@@ -154,6 +154,7 @@ final class BSM_Site_Management {
         add_filter('login_headerurl', [$this, 'password_login_header_url']);
         add_filter('login_headertext', [$this, 'password_login_header_text']);
         add_filter('login_site_html_link', '__return_empty_string');
+        add_filter('lostpassword_redirect', [$this, 'password_reset_requested_redirect']);
         add_action('login_head', [$this, 'brand_password_reset_page']);
         add_action('login_header', [$this, 'show_password_reset_logo']);
         add_action('login_footer', [$this, 'password_reset_site_link']);
@@ -207,6 +208,10 @@ final class BSM_Site_Management {
     public function return_to_site_after_password_reset($user, $new_pass) {
         wp_safe_redirect(add_query_arg('password_reset', 'success', home_url('/' . self::PAGE_SLUG . '/')));
         exit;
+    }
+
+    public function password_reset_requested_redirect($redirect) {
+        return add_query_arg('password_reset', 'requested', home_url('/' . self::PAGE_SLUG . '/'));
     }
 
     public function register_roles() {
