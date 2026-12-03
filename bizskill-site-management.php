@@ -156,7 +156,7 @@ final class BSM_Site_Management {
         add_filter('login_site_html_link', '__return_empty_string');
         add_action('login_head', [$this, 'brand_password_reset_page']);
         add_action('login_header', [$this, 'show_password_reset_logo']);
-        add_action('login_footer', [$this, 'password_reset_site_link']);
+        add_filter('login_message', [$this, 'password_reset_site_link']);
         add_action('after_password_reset', [$this, 'return_to_site_after_password_reset'], 10, 2);
     }
 
@@ -172,10 +172,10 @@ final class BSM_Site_Management {
 
     public function brand_password_reset_page() {
         echo '<style>
-            body.login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f3f7ff}
-            body.login #login{box-sizing:border-box;width:min(524px,calc(100% - 32px));margin:24px auto;padding:32px;background:#fff;border:1px solid #8bbcff;border-radius:18px;box-shadow:0 12px 36px rgba(20,70,140,.08)}
+            body.login{min-height:100vh;display:block;background:#f3f7ff;padding:1px 0 28px}
+            body.login #login{box-sizing:border-box;width:min(524px,calc(100% - 32px));margin:0 auto 16px;padding:32px;background:#fff;border:1px solid #8bbcff;border-radius:18px;box-shadow:0 12px 36px rgba(20,70,140,.08)}
             #login h1,#login #nav,#login #backtoblog{display:none!important}
-            .bsm-reset-brand{margin:0 auto 24px;text-align:center}
+            .bsm-reset-brand{margin:8vh auto 18px;text-align:center}
             .bsm-reset-brand img{display:block;width:auto;height:auto;max-width:260px;max-height:120px;margin:0 auto;object-fit:contain}
             #login .message,#login .notice,#login .success{margin:0 0 16px;padding:14px 16px;border-left:4px solid #2864e8;background:#f5f9ff;box-shadow:none}
             #login form{margin:0;padding:18px 20px;border:1px solid #d7e4f5;border-radius:10px;box-shadow:none}
@@ -184,8 +184,9 @@ final class BSM_Site_Management {
             #login .submit{margin:8px 0 0}
             #login .button-primary{float:none;width:100%;min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:#1769ff;box-shadow:0 4px 12px rgba(23,105,255,.2);text-shadow:none}
             #login .button-primary:hover{background:#0f55db}
-            #login .bsm-reset-brand+ .message{margin-top:0}
-            #login .bsm-reset-brand~p{margin:16px 0 0;text-align:center}
+            #login .bsm-reset-back-link{margin:12px 0 0;text-align:center}
+            #login .bsm-reset-back-link a{color:#1769ff;text-decoration:none}
+            #login .bsm-reset-back-link a:hover{text-decoration:underline}
         </style>';
     }
 
@@ -196,8 +197,9 @@ final class BSM_Site_Management {
         echo '<div class="bsm-reset-brand"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '"><img src="' . esc_attr($logo) . '" alt="Allied Construction"></a></div>';
     }
 
-    public function password_reset_site_link() {
-        echo '<p style="text-align:center"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '">Back to Allied Construction</a></p>';
+    public function password_reset_site_link($message) {
+        if (!in_array(sanitize_key($_REQUEST['action'] ?? ''), ['lostpassword', 'retrievepassword', 'rp', 'resetpass'], true)) return $message;
+        return $message . '<p class="bsm-reset-back-link"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '">Back to Allied Construction</a></p>';
     }
 
     public function return_to_site_after_password_reset($user, $new_pass) {
