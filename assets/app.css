@@ -3286,3 +3286,5 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 #bsm-form[data-module="material_requisitions"] .bsm-col-item_id .bsm-select-control{width:100%!important;min-width:0!important;box-sizing:border-box!important}
 #bsm-form[data-module="material_requisitions"] .bsm-col-item_id .bsm-select-search{width:100%!important;min-width:0!important;padding:5px 28px 5px 8px!important;box-sizing:border-box!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
 #bsm-form[data-module="material_requisitions"] .bsm-col-item_id .bsm-select-arrow{right:6px!important;width:16px!important}
+
+.bsm-forgot-password{display:block;margin-top:12px;text-align:center;color:var(--primary);font-size:13px;text-decoration:none}.bsm-forgot-password:hover{text-decoration:underline}
