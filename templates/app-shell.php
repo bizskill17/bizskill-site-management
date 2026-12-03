@@ -18,6 +18,8 @@ if ($bsm_company_name === '') {
         <h2 class="bsm-login-company-name"><?php echo esc_html($bsm_company_name); ?></h2>
         <?php if (sanitize_key(wp_unslash($_GET['password_reset'] ?? '')) === 'success'): ?>
             <p class="bsm-password-reset-success" role="status">Your password has been reset. Please log in with your new password.</p>
+        <?php elseif (sanitize_key(wp_unslash($_GET['password_reset'] ?? '')) === 'requested'): ?>
+            <p class="bsm-password-reset-success" role="status">If an account matches that email address, a password reset link has been sent. Please check your inbox and spam folder.</p>
         <?php endif; ?>
         <form id="bsm-login-form">
             <label>User ID<input type="text" name="user_id" autocomplete="username" required></label>
