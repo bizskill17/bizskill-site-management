@@ -151,6 +151,37 @@ final class BSM_Site_Management {
         add_action('wp_ajax_nopriv_bsm_login', [$this, 'ajax_login']);
         add_action('wp_ajax_bsm_logout', [$this, 'ajax_logout']);
         add_filter('authenticate', [$this, 'enforce_bsm_user_status'], 30, 3);
+        add_filter('login_headerurl', [$this, 'password_login_header_url']);
+        add_filter('login_headertext', [$this, 'password_login_header_text']);
+        add_action('login_head', [$this, 'brand_password_reset_page']);
+        add_action('login_footer', [$this, 'password_reset_site_link']);
+        add_action('after_password_reset', [$this, 'return_to_site_after_password_reset'], 10, 2);
+    }
+
+    public function password_login_header_url($url) {
+        return home_url('/' . self::PAGE_SLUG . '/');
+    }
+
+    public function password_login_header_text($text) {
+        global $wpdb;
+        $company = trim((string)$wpdb->get_var("SELECT company_name FROM {$this->prefix}company_settings ORDER BY id DESC LIMIT 1"));
+        return $company !== '' ? $company : get_bloginfo('name');
+    }
+
+    public function brand_password_reset_page() {
+        global $wpdb;
+        $logo = trim((string)$wpdb->get_var("SELECT logo_url FROM {$this->prefix}company_settings ORDER BY id DESC LIMIT 1"));
+        if ($logo === '') return;
+        echo '<style>#login h1 a{background-image:url("' . esc_url($logo) . '")!important;background-size:contain!important;background-position:center!important;width:100%!important;height:120px!important}</style>';
+    }
+
+    public function password_reset_site_link() {
+        echo '<p style="text-align:center"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '">Back to Allied Construction</a></p>';
+    }
+
+    public function return_to_site_after_password_reset($user, $new_pass) {
+        wp_safe_redirect(add_query_arg('password_reset', 'success', home_url('/' . self::PAGE_SLUG . '/')));
+        exit;
     }
 
     public function register_roles() {
