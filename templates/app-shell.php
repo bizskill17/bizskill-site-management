@@ -20,6 +20,7 @@ if ($bsm_company_name === '') {
             <p class="bsm-password-reset-success" role="status">Your password has been reset. Please log in with your new password.</p>
         <?php elseif (sanitize_key(wp_unslash($_GET['password_reset'] ?? '')) === 'requested'): ?>
             <p class="bsm-password-reset-success" role="status">If an account matches that email address, a password reset link has been sent. Please check your inbox and spam folder.</p>
+            <script>(function(){var url=new URL(window.location.href);if(url.searchParams.get('password_reset')==='requested'){url.searchParams.delete('password_reset');window.history.replaceState({},document.title,url.pathname+url.search+url.hash);}})();</script>
         <?php endif; ?>
         <form id="bsm-login-form">
             <label>User ID<input type="text" name="user_id" autocomplete="username" required></label>
