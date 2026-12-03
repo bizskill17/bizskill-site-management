@@ -156,7 +156,7 @@ final class BSM_Site_Management {
         add_filter('login_site_html_link', '__return_empty_string');
         add_action('login_head', [$this, 'brand_password_reset_page']);
         add_action('login_header', [$this, 'show_password_reset_logo']);
-        add_filter('login_message', [$this, 'password_reset_site_link']);
+        add_action('login_footer', [$this, 'password_reset_site_link']);
         add_action('after_password_reset', [$this, 'return_to_site_after_password_reset'], 10, 2);
     }
 
@@ -198,9 +198,10 @@ final class BSM_Site_Management {
         echo '<div class="bsm-reset-brand"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '"><img src="' . esc_attr($logo) . '" alt="Allied Construction"></a></div>';
     }
 
-    public function password_reset_site_link($message) {
-        if (!in_array(sanitize_key($_REQUEST['action'] ?? ''), ['lostpassword', 'retrievepassword', 'rp', 'resetpass'], true)) return $message;
-        return $message . '<p class="bsm-reset-back-link"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '">Back to Allied Construction</a></p>';
+    public function password_reset_site_link() {
+        if (!in_array(sanitize_key($_REQUEST['action'] ?? ''), ['lostpassword', 'retrievepassword', 'rp', 'resetpass'], true)) return;
+        echo '<p class="bsm-reset-back-link"><a href="' . esc_url(home_url('/' . self::PAGE_SLUG . '/')) . '">Back to Allied Construction</a></p>';
+        echo '<script>document.addEventListener("DOMContentLoaded",function(){var link=document.querySelector(".bsm-reset-back-link"),card=document.getElementById("login");if(link&&card)card.appendChild(link);});</script>';
     }
 
     public function return_to_site_after_password_reset($user, $new_pass) {
