@@ -400,8 +400,8 @@ function bsmBoqShowItemSuggestions(input){
  const vw=document.documentElement.clientWidth||window.innerWidth,vh=document.documentElement.clientHeight||window.innerHeight;
  const width=Math.min(Math.max(rect.width,220),Math.max(160,vw-16)),left=Math.max(8,Math.min(rect.left,vw-width-8));
  const top=Math.max(8,Math.min(rect.bottom+4,vh-56)),maxHeight=Math.max(48,Math.min(260,vh-top-8));
- const menu=document.createElement('div');menu.id='bsm-boq-item-suggestions';menu.className='bsm-boq-item-suggestions';menu.style.position='fixed';menu.style.left=left+'px';menu.style.top=top+'px';menu.style.width=width+'px';menu.style.maxHeight=maxHeight+'px';
- menu.innerHTML=items.map(x=>'<button type="button" class="bsm-boq-item-option" data-id="'+esc(x.id)+'" data-name="'+esc(x.label)+'">'+esc(x.label)+'</button>').join('');
+ const menu=document.createElement('div');menu.id='bsm-boq-item-suggestions';menu.className='bsm-select-menu bsm-boq-item-suggestions';menu.style.display='block';menu.style.position='fixed';menu.style.left=left+'px';menu.style.right='auto';menu.style.top=top+'px';menu.style.bottom='auto';menu.style.width=width+'px';menu.style.maxHeight=maxHeight+'px';menu.style.zIndex='2147483000';
+ menu.innerHTML=items.map(x=>'<button type="button" class="bsm-select-option bsm-boq-item-option" data-id="'+esc(x.id)+'" data-name="'+esc(x.label)+'">'+esc(x.label)+'</button>').join('');
  bsmBoqCloseItemSuggestions();document.body.appendChild(menu);
 }
 async function renderBoqForm(id=0){
