@@ -418,7 +418,7 @@ $(document).on('input','.bsm-boq-name',function(){syncBoqRows();bsmBoqShowItemSu
 $(document).on('input','.bsm-boq-qty',syncBoqRows);
 $(document).on('focus click','.bsm-boq-name',function(){bsmBoqShowItemSuggestions(this);});
 $(document).on('mousedown','.bsm-boq-item-option',function(e){e.preventDefault();});
-$(document).on('click','.bsm-boq-item-option',function(e){e.preventDefault();const input=App.boqSuggestionInput;if(!input)return;const $row=$(input).closest('tr');$(input).val(String($(this).attr('data-name')||''));$row.attr('data-item',String($(this).attr('data-id')||''));bsmBoqCloseItemSuggestions();syncBoqRows();input.focus();});
+$(document).on('click','.bsm-boq-item-option',function(e){e.preventDefault();const input=App.boqSuggestionInput;if(!input)return;const $row=$(input).closest('tr');$(input).val(String($(this).attr('data-name')||''));$row.attr('data-item',String($(this).attr('data-id')||''));bsmBoqCloseItemSuggestions();syncBoqRows();});
 $(document).on('mousedown',function(e){if(!$(e.target).closest('#bsm-boq-item-suggestions,.bsm-boq-name').length)bsmBoqCloseItemSuggestions();});
 $(window).on('resize scroll',bsmBoqCloseItemSuggestions);
 $(document).on('scroll','.bsm-boq-table-wrap',bsmBoqCloseItemSuggestions);
