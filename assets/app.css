@@ -3293,3 +3293,27 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 .bsm-boq-item-suggestions{z-index:100000;overflow-y:auto;overscroll-behavior:contain;background:#fff;border:1px solid #8bbcff;border-radius:8px;box-shadow:0 8px 24px rgba(15,45,90,.18)}
 .bsm-boq-item-option{display:block;width:100%;padding:9px 12px;border:0;border-radius:0;background:#fff;color:#172033;text-align:left;font:inherit;cursor:pointer}
 .bsm-boq-item-option:hover,.bsm-boq-item-option:focus{background:#eef5ff;outline:none}
+
+
+/* Daily Expense Summary — compact, scoped report layout. */
+.bsm-app .bsm-filters.report:has(#expense_summary_search){
+ display:flex!important;flex-wrap:wrap;align-items:flex-end!important;gap:8px;padding:10px 12px;margin-bottom:12px;border-radius:10px;
+}
+.bsm-app .bsm-filters.report:has(#expense_summary_search)>label{flex:1 1 118px;min-width:0!important;font-size:11px;line-height:1.3;margin:0}
+.bsm-app .bsm-filters.report:has(#expense_summary_search) .bsm-searchable-select{min-width:0!important;width:100%}
+.bsm-app .bsm-filters.report:has(#expense_summary_search) :is(input,select,.bsm-select-control){height:34px!important;min-height:34px!important;box-sizing:border-box;font-size:12px;padding-top:5px;padding-bottom:5px}
+.bsm-app .bsm-filters.report:has(#expense_summary_search) :is(#expense_summary_clear,#expense_summary_export){flex:0 0 34px!important;width:34px!important;min-width:34px!important;height:34px!important;min-height:34px!important;padding:6px!important}
+.bsm-app #bsm-expense-summary{background:transparent;border:0!important;box-shadow:none;overflow:visible}
+.bsm-app #bsm-expense-summary .bsm-inventory-group{margin:0 0 10px!important;border:1px solid #b7cbe5;border-radius:9px;overflow:hidden;background:#fff;box-shadow:0 2px 7px rgba(15,52,96,.05)}
+.bsm-app #bsm-expense-summary .bsm-panel-head{display:flex!important;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px!important;background:#eef4fc;border-bottom:1px solid #b7cbe5}
+.bsm-app #bsm-expense-summary .bsm-panel-head h3{margin:0!important;font-size:14px!important;font-weight:700!important;color:#123761;line-height:1.35;overflow-wrap:anywhere}
+.bsm-app #bsm-expense-summary .bsm-panel-head strong{margin-left:auto;font-size:13px!important;font-weight:700;color:#123761;background:#fff;border:1px solid #cbdcf2;border-radius:6px;padding:4px 9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bsm-app #bsm-expense-summary table{width:100%;min-width:720px;margin:0!important;font-size:12px!important;table-layout:fixed}
+.bsm-app #bsm-expense-summary :is(th,td){padding:6px 9px!important;line-height:1.35;vertical-align:middle;overflow-wrap:anywhere}
+.bsm-app #bsm-expense-summary th{font-size:11px!important}
+.bsm-app #bsm-expense-summary th:nth-child(1){width:15%}
+.bsm-app #bsm-expense-summary th:nth-child(2){width:12%}
+.bsm-app #bsm-expense-summary th:nth-child(7){width:12%}
+.bsm-app #bsm-expense-summary td:nth-child(7){font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bsm-app #bsm-expense-summary tbody tr:nth-child(even) td{background:#f7faff}
+@media(max-width:700px){.bsm-app .bsm-filters.report:has(#expense_summary_search)>label{flex:1 1 42%}.bsm-app #bsm-expense-summary .bsm-panel-head{gap:6px}}
