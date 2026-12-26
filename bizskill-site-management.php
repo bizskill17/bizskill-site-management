@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.188
+ * Version: 0.0.189
  * Author: BizSkill
  */
 
@@ -12,13 +12,15 @@ require_once __DIR__ . '/includes/workforce-transfers.php';
 require_once __DIR__ . '/includes/notifications.php';
 require_once __DIR__ . '/includes/site-procurement.php';
 require_once __DIR__ . '/includes/application-scope.php';
+require_once __DIR__ . '/includes/approved-supplier-rates.php';
 
 final class BSM_Site_Management {
     use BSM_Workforce_Transfers;
     use BSM_Notifications;
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
-    const VERSION = '0.0.188';
+    use BSM_Approved_Supplier_Rates;
+    const VERSION = '0.0.189';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -47,6 +49,7 @@ final class BSM_Site_Management {
         add_action('init', [$this, 'site_procurement_upgrade'], 12);
         add_action('init', [$this, 'boq_editor_upgrade'], 13);
         add_action('init', [$this, 'procurement_history_upgrade'], 14);
+        add_action('wp_ajax_bsm_approved_supplier_rates', [$this, 'ajax_approved_supplier_rates']);
         add_action('wp_ajax_bsm_procurement_history', [$this, 'ajax_procurement_history']);
         add_action('wp_ajax_bsm_stock_ledger', [$this, 'ajax_scope_stock_ledger']);
         add_action('wp_ajax_bsm_historical_records', [$this, 'ajax_scope_history']);
@@ -1570,6 +1573,20 @@ final class BSM_Site_Management {
         $sql[] = "CREATE TABLE {$p}items (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, category_id BIGINT UNSIGNED NULL, item_name VARCHAR(190) NOT NULL, unit_id BIGINT UNSIGNED NULL, hsn_code VARCHAR(50), gst_rate DECIMAL(8,2) DEFAULT 0, opening_qty DECIMAL(18,2) DEFAULT 0, opening_rate DECIMAL(18,2) DEFAULT 0, minimum_stock DECIMAL(18,2) DEFAULT 0, status VARCHAR(20) DEFAULT 'active', PRIMARY KEY(id), KEY item_name(item_name), KEY category_id(category_id)
         ) $c;";
+        $sql[] = "CREATE TABLE {$p}approved_supplier_rates (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            item_id BIGINT UNSIGNED NOT NULL,
+            vendor_id BIGINT UNSIGNED NOT NULL,
+            unit_id BIGINT UNSIGNED NOT NULL,
+            rate DECIMAL(18,2) NOT NULL,
+            effective_date DATE NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'active',
+            updated_by BIGINT UNSIGNED NOT NULL,
+            updated_at DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            KEY pair_date (item_id,vendor_id,effective_date,id),
+            KEY vendor_id (vendor_id)
+        ) ENGINE=InnoDB $c;";
         $sql[] = "CREATE TABLE {$p}warehouses (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, warehouse_name VARCHAR(190) NOT NULL, address TEXT, manager_user_id BIGINT UNSIGNED NULL, status VARCHAR(20) DEFAULT 'active', PRIMARY KEY(id)
         ) $c;";
@@ -1783,7 +1800,7 @@ final class BSM_Site_Management {
     private const MASTER_TABLES = ['bank_accounts', 'customers', 'designations', 'expense_categories', 'gst_rates',
         'item_categories', 'items', 'labour_contractors', 'sites', 'states', 'units', 'users',
         'user_profiles', 'user_salary_history', 'vendors', 'warehouses', 'company_settings', 'allowance_types',
-        'employee_allowance_limits', 'contractor_employees', 'holidays'];
+        'employee_allowance_limits', 'contractor_employees', 'holidays', 'approved_supplier_rates'];
 
     // Everything else Civilio stores: transactions, BOQs, Site Tracker, opening stock, logs, document numbering.
     private const TRANSACTION_TABLES = ['approvals', 'documents', 'notifications',

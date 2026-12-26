@@ -1,0 +1,129 @@
+<?php
+if (!defined('ABSPATH')) exit;
+
+/** Append-only master rate revisions; existing PO line prices are never updated. */
+trait BSM_Approved_Supplier_Rates {
+    private function supplier_rate_rows($date = null, $item_ids = []) {
+        global $wpdb; $p=$this->prefix;
+        $where=$date ? $wpdb->prepare('r.effective_date<=%s',$date) : '1=1';
+        if($item_ids) $where.=' AND r.item_id IN ('.implode(',',array_map('intval',$item_ids)).')';
+        $rows=$wpdb->get_results("SELECT r.*,i.item_name,v.vendor_name,u.unit_name,COALESCE(a.name,w.display_name) updated_by_name
+          FROM {$p}approved_supplier_rates r LEFT JOIN {$p}items i ON i.id=r.item_id
+          LEFT JOIN {$p}vendors v ON v.id=r.vendor_id LEFT JOIN {$p}units u ON u.id=r.unit_id
+          LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by
+          WHERE $where AND NOT EXISTS (SELECT 1 FROM {$p}approved_supplier_rates n WHERE n.item_id=r.item_id AND n.vendor_id=r.vendor_id
+            ".($date?$wpdb->prepare('AND n.effective_date<=%s',$date):'')."
+            AND (n.effective_date>r.effective_date OR (n.effective_date=r.effective_date AND n.id>r.id)))
+          ORDER BY i.item_name,v.vendor_name,r.id",ARRAY_A);
+        if($rows===null) throw new Exception('Unable to load approved supplier rates.');
+        return $rows;
+    }
+    private function supplier_rate_current($item,$vendor) {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}approved_supplier_rates WHERE item_id=%d AND vendor_id=%d ORDER BY effective_date DESC,id DESC LIMIT 1",$item,$vendor),ARRAY_A);
+    }
+    private function supplier_rate_date($value) {
+        $value=trim((string)$value);
+        if(preg_match('/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/',$value,$m)) $value=sprintf('%04d-%02d-%02d',$m[3],$m[2],$m[1]);
+        if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$value,$m)||!checkdate((int)$m[2],(int)$m[3],(int)$m[1])) throw new Exception('Enter a valid effective date.');
+        if($value>current_time('Y-m-d')) throw new Exception('Effective date cannot be in the future.');
+        return $value;
+    }
+    private function supplier_rate_master($value,$type) {
+        global $wpdb;$p=$this->prefix;
+        $value=trim((string)$value);$column=$type==='items'?'item_name':'vendor_name';
+        if($value==='') throw new Exception('Select a '.($type==='items'?'material':'supplier').'.');
+        $rows=$wpdb->get_results(ctype_digit($value)
+          ?$wpdb->prepare("SELECT * FROM {$p}$type WHERE id=%d AND status='active'",(int)$value)
+          :$wpdb->prepare("SELECT * FROM {$p}$type WHERE $column=%s AND status='active'",$value),ARRAY_A);
+        if(count($rows??[])!==1) throw new Exception('Unknown or ambiguous '.($type==='items'?'material':'supplier').': '.$value.'. Use the master ID.');
+        return $rows[0];
+    }
+    private function supplier_rate_validate($input) {
+        global $wpdb;$p=$this->prefix;
+        if(!is_array($input)) throw new Exception('Invalid rate row.');
+        $item=$this->supplier_rate_master($input['item_id']??$input['material']??'','items');
+        $vendor=$this->supplier_rate_master($input['vendor_id']??$input['supplier']??'','vendors');
+        $unit=(int)$item['unit_id'];
+        $unit_name=$wpdb->get_var($wpdb->prepare("SELECT unit_name FROM {$p}units WHERE id=%d",$unit));
+        if(!$unit||!$unit_name) throw new Exception('Set a unit for this material in the Item Master first.');
+        if(!empty($input['unit'])&&strcasecmp(trim((string)$input['unit']),(string)$unit_name)!==0) throw new Exception('Unit must match the Item Master ('.$unit_name.').');
+        $rate=trim((string)($input['rate']??''));
+        if(!preg_match('/^\d{1,14}(\.\d{1,2})?$/D',$rate)) throw new Exception('Enter a non-negative approved rate with up to two decimals.');
+        $status=strtolower(trim((string)($input['status']??'active')));
+        if(!in_array($status,['active','inactive'],true)) throw new Exception('Status must be Active or Inactive.');
+        $date=$this->supplier_rate_date($input['effective_date']??'');
+        $old=$this->supplier_rate_current($item['id'],$vendor['id']);
+        if($old && $date<$old['effective_date']) throw new Exception('Effective date cannot precede the latest revision ('.$old['effective_date'].').');
+        $data=['item_id'=>(int)$item['id'],'vendor_id'=>(int)$vendor['id'],'unit_id'=>$unit,'rate'=>$rate,'effective_date'=>$date,'status'=>$status];
+        return ['data'=>$data,'material'=>$item['item_name'],'supplier'=>$vendor['vendor_name'],'unit'=>$unit_name,'previous_rate'=>$old['rate']??null,'expected_id'=>(int)($old&&$old['status']!=='deleted'?$old['id']:0),'action'=>$old&&$old['status']!=='deleted'?'Update':'Add'];
+    }
+    private function supplier_rate_append($data) {
+        global $wpdb;
+        $data['updated_by']=get_current_user_id();$data['updated_at']=current_time('mysql');
+        if($wpdb->insert($this->prefix.'approved_supplier_rates',$data)===false) throw new Exception('Unable to save the approved rate.');
+    }
+    public function ajax_approved_supplier_rates() {
+        $this->verify_ajax();
+        $op=sanitize_key($_POST['op']??'list');
+        $this->sp_access($op==='lookup'?['approved_supplier_rates','purchase_order_form','pending_po_items']:['approved_supplier_rates']);
+        global $wpdb;$p=$this->prefix;
+        try {
+            if($op==='list') {
+                $rows=array_values(array_filter($this->supplier_rate_rows(),fn($r)=>$r['status']!=='deleted'));
+                wp_send_json_success(['rows'=>$rows,'admin'=>$this->nt_admin()]);
+            }
+            if($op==='lookup') {
+                $date=$this->sp_date(wp_unslash($_POST['date']??current_time('Y-m-d')));
+                $ids=array_values(array_unique(array_filter(array_map('intval',explode(',',sanitize_text_field($_POST['item_ids']??''))))));
+                if(!$ids||count($ids)>1000) throw new Exception('Select valid materials.');
+                $rows=array_values(array_filter($this->supplier_rate_rows($date,$ids),fn($r)=>$r['status']==='active'));
+                wp_send_json_success(['rows'=>array_map(fn($r)=>array_intersect_key($r,array_flip(['item_id','vendor_id','unit_id','rate','effective_date'])),$rows)]);
+            }
+            if($op==='history') {
+                $rows=$wpdb->get_results($wpdb->prepare("SELECT r.*,COALESCE(a.name,w.display_name) updated_by_name,u.unit_name FROM {$p}approved_supplier_rates r LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by LEFT JOIN {$p}units u ON u.id=r.unit_id WHERE r.item_id=%d AND r.vendor_id=%d ORDER BY r.effective_date DESC,r.id DESC",(int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0)),ARRAY_A);
+                wp_send_json_success(['rows'=>$rows?:[]]);
+            }
+            if(!in_array($op,['save','delete','preview','import'],true)) throw new Exception('Invalid operation.');
+            if($op==='delete'&&!$this->nt_admin()) wp_send_json_error(['message'=>'Only administrators can delete rates.'],403);
+            $raw=wp_unslash($_POST['rows']??'[]');
+            if(!is_string($raw)||strlen($raw)>500000) throw new Exception('Invalid or oversized upload.');
+            $inputs=json_decode($raw,true);
+            if($op!=='delete'&&(!is_array($inputs)||!$inputs||count($inputs)>1000)) throw new Exception('Enter 1 to 1000 rows.');
+            $lock=$op==='preview'?null:$this->ops_lock('approved_supplier_rates');
+            try {
+                if($lock)$this->sp_write($wpdb->query('START TRANSACTION'));
+                if($op==='delete'){
+                    $old=$this->supplier_rate_current((int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0));
+                    if(!$old||$old['status']==='deleted'||(int)$old['id']!==(int)($_POST['expected_id']??0)) throw new Exception('Rate changed. Refresh and retry.');
+                    $data=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));
+                    $data['effective_date']=current_time('Y-m-d');$data['status']='deleted';$this->supplier_rate_append($data);
+                    $this->sp_write($wpdb->query('COMMIT'));
+                    $result=['message'=>'Approved rate deleted. History retained.'];
+                } else {
+                    $preview=[];$seen=[];$errors=0;
+                    foreach($inputs as $i=>$input){
+                        try{
+                            $row=$this->supplier_rate_validate($input);$d=$row['data'];$key=$d['item_id'].':'.$d['vendor_id'];
+                            if(isset($seen[$key])) throw new Exception('Duplicate material / supplier pair in this upload.');
+                            $seen[$key]=true;
+                            if($op==='save' || $op==='import') {
+                                if((int)($input['expected_id']??0)!==$row['expected_id']) throw new Exception('Rate already exists or has changed. Refresh / preview again before saving.');
+                            }
+                            $preview[]=$row+['row'=>$i+2,'error'=>''];
+                        } catch(Throwable $e) {$errors++;$preview[]=['row'=>$i+2,'error'=>$e->getMessage()];}
+                    }
+                    if($op==='preview') $result=['rows'=>$preview,'errors'=>$errors];
+                    else{
+                        if($errors) {foreach($preview as $row) if(!empty($row['error'])) throw new Exception('Row '.$row['row'].': '.$row['error']);}
+                        if($op==='save'&&count($preview)!==1) throw new Exception('Save one rate at a time.');
+                        foreach($preview as $row)$this->supplier_rate_append($row['data']);
+                        $this->sp_write($wpdb->query('COMMIT'));$result=['message'=>count($preview).' approved rate(s) saved.'];
+                    }
+                }
+            } catch(Throwable $e){if($lock)$wpdb->query('ROLLBACK');throw $e;}
+            finally{if($lock)$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
+            wp_send_json_success($result);
+        } catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+    }
+}

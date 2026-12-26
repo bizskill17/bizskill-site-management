@@ -29,11 +29,15 @@ async function read(file,kind='boq'){
  const sharedRelation=nodes(relationships,'Relationship').find(x=>(x.getAttribute('Type')||'').endsWith('/sharedStrings'));
  const sharedPath=sharedRelation?new URL(sharedRelation.getAttribute('Target'),'https://workbook.invalid/xl/workbook.xml').pathname.slice(1):'xl/sharedStrings.xml';
  const sharedText=await text(sharedPath,false),shared=sharedText?nodes(doc(sharedText),'si').map(x=>nodes(x,'t').map(t=>t.textContent).join('')):[];
- const worksheet=doc(await text(path)),rows=[];let itemCol='A',qtyCol='B',header=false;
+ const worksheet=doc(await text(path)),rows=[];let itemCol='A',qtyCol='B',header=false,rateCols=null;
  for(const row of nodes(worksheet,'row')){
   const cells={};let position=0;
   for(const cell of Array.from(row.children).filter(x=>x.localName==='c')){const col=(cell.getAttribute('r')||String.fromCharCode(65+position)).replace(/\d/g,'');position++;const type=cell.getAttribute('t'),raw=nodes(cell,'v')[0]?.textContent||'';cells[col]=(type==='s'?(shared[Number(raw)]??''):type==='inlineStr'?nodes(cell,'t').map(x=>x.textContent).join(''):raw).trim();}
   if(!Object.values(cells).some(Boolean))continue;
+  if(kind==='rates'){
+   if(!rateCols){rateCols=rateColumns(Object.entries(cells));continue;}
+   rows.push(rateRecord(rateCols,key=>cells[key]||''));if(rows.length>1000)throw Error('Maximum 1000 rows allowed.');continue;
+  }
   if(!header){const entries=Object.entries(cells),item=entries.find(([,v])=> (kind==='holiday'?/^(date|holiday date)$/i:/^(item|item name|material|material name)$/i).test(v)),qty=entries.find(([,v])=> (kind==='holiday'?/^(holiday|holiday name)$/i:/^(boq qty|boq quantity|quantity|qty)$/i).test(v));if(!item||!qty)throw Error(kind==='holiday'?'Use the Holiday template with Date and Holiday columns.':'Use the BOQ template with Item and BOQ Qty columns.');itemCol=item[0];qtyCol=qty[0];header=true;continue;}
   const name=cells[itemCol]||'',quantity=cells[qtyCol]||'';if(!name&&!quantity)continue;
   rows.push(kind==='holiday'?{holiday_date:holidayDate(name),holiday_name:quantity}:{item_name:name,boq_qty:quantity});if(rows.length>1000)throw Error('Maximum 1000 rows allowed.');
@@ -54,5 +58,42 @@ async function holidayTemplate(){
  zip.file('xl/worksheets/sheet1.xml',declaration+'<worksheet xmlns="'+NS+'"><cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="2" width="48" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="inlineStr"><is><t>Holiday</t></is></c></row></sheetData></worksheet>');
  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
-global.BSMExcel={template,read,holidayTemplate};
+
+const rateKeys=['material','supplier','unit','rate','effective_date','status'];
+function rateColumns(entries){
+ const names=['material','supplier','unit','approved rate','effective date','status'];
+ const cols={};for(const [key,val] of entries){const name=String(val).trim().toLowerCase().replace(/^\ufeff/,'');const i=names.indexOf(name);if(i>=0)cols[rateKeys[i]]=key;}
+ if(rateKeys.some(k=>!(k in cols)))throw Error('Use the approved supplier rate template with all six headings.');
+ return cols;
+}
+function rateRecord(cols,get){
+ const row={};for(const k of rateKeys)row[k]=String(get(cols[k])??'').trim();
+ if(/^\d+(\.\d+)?$/.test(row.effective_date)){try{row.effective_date=holidayDate(row.effective_date);}catch(e){/* server validates */}}
+ return row;
+}
+async function readRates(file){
+ if(!file||file.size>2*1024*1024)throw Error('Choose a workbook or CSV file under 2 MB.');
+ if(/\.xlsx$/i.test(file.name))return read(file,'rates');
+ if(!/\.csv$/i.test(file.name))throw Error('Choose an .xlsx or .csv file.');
+ const text=(await file.text()).replace(/^\ufeff/,''),records=[];let row=[],cell='',quoted=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}
+  else if(!quoted&&c===','){row.push(cell);cell='';}
+  else if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()))records.push(row);row=[];cell='';}
+  else cell+=c;
+ }
+ if(quoted)throw Error('CSV contains an unclosed quote.');row.push(cell);if(row.some(v=>v.trim()))records.push(row);
+ if(records.length<2||records.length>1001)throw Error('Upload 1 to 1000 filled rows.');
+ const cols=rateColumns(records.shift().map((v,i)=>[i,v]));
+ return records.map(r=>rateRecord(cols,key=>r[key]||''));
+}
+async function rateWorkbook(headers,rows){
+ const blob=await template([]),zip=await (zipClass()).loadAsync(blob);
+ zip.file('xl/workbook.xml',declaration+'<workbook xmlns="'+NS+'" xmlns:r="'+REL+'"><sheets><sheet name="Approved Rates" sheetId="1" r:id="rId1"/></sheets></workbook>');
+ const data=[headers,...rows].map((r,i)=>'<row r="'+(i+1)+'">'+r.map((val,j)=>{const ref=String.fromCharCode(65+j)+(i+1);return typeof val==='number'&&Number.isFinite(val)?'<c r="'+ref+'"><v>'+val+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+xml(val)+'</t></is></c>';}).join('')+'</row>').join('');
+ zip.file('xl/worksheets/sheet1.xml',declaration+'<worksheet xmlns="'+NS+'"><cols><col min="1" max="2" width="32" customWidth="1"/><col min="3" max="6" width="20" customWidth="1"/></cols><sheetData>'+data+'</sheetData></worksheet>');
+ return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+global.BSMExcel={template,read,holidayTemplate,rateWorkbook,readRates};
 })(window);
