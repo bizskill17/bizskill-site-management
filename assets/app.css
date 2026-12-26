@@ -3323,3 +3323,12 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 #bsm-boq-item-suggestions{font-family:Arial,sans-serif!important;font-size:12px!important;line-height:1.3;padding:4px;box-sizing:border-box;background:#fff;border:1px solid #7eb6ff;border-radius:9px;box-shadow:0 12px 28px rgba(15,35,65,.16)}
 #bsm-boq-item-suggestions .bsm-select-option{font-family:inherit!important;font-size:12px!important;font-weight:400!important;line-height:1.3!important;min-height:32px!important;height:auto!important;padding:8px 10px!important;margin:0!important;box-sizing:border-box;letter-spacing:normal!important;text-transform:none!important;color:#000!important;background:transparent;white-space:normal;overflow-wrap:anywhere}
 #bsm-boq-item-suggestions .bsm-select-option:hover,#bsm-boq-item-suggestions .bsm-select-option.keyboard-active,#bsm-boq-item-suggestions .bsm-select-option:focus-visible{background:#eef5ff!important;color:#0f4fbb!important}
+
+/* Approved Suppliers Rate: rearrange only the two control rows. */
+.bsm-app #asr-filter-strip{display:flex!important;flex-wrap:wrap;align-items:flex-end!important;gap:10px}
+.bsm-app #asr-filter-strip>label{flex:1 1 125px;min-width:0!important;margin:0!important}
+.bsm-app #asr-filter-strip>label.asr-search-label{flex:2 1 210px}
+.bsm-app #asr-filter-strip .bsm-searchable-select{width:100%!important;min-width:0!important}
+.bsm-app #asr-filter-strip #asr-search{width:100%!important;min-width:0!important;max-width:none!important;margin:0!important;height:44px!important;box-sizing:border-box}
+.bsm-app #asr-action-toolbar{display:flex!important;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 16px}
+@media(max-width:760px){.bsm-app #asr-filter-strip>label,.bsm-app #asr-filter-strip>label.asr-search-label{flex:1 1 42%}.bsm-app #asr-action-toolbar{padding:8px 10px;gap:7px}}
