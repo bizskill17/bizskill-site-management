@@ -116,7 +116,7 @@ trait BSM_Approved_Supplier_Rates {
                     if($op==='preview') $result=['rows'=>$preview,'errors'=>$errors];
                     else{
                         if($errors) {foreach($preview as $row) if(!empty($row['error'])) throw new Exception('Row '.$row['row'].': '.$row['error']);}
-                        if($op==='save'&&count($preview)!==1) throw new Exception('Save one rate at a time.');
+                        if($op==='save'&&count(array_unique(array_map(static fn($row)=>(int)$row['data']['item_id'],$preview)))!==1) throw new Exception('Select one material per form.');
                         foreach($preview as $row)$this->supplier_rate_append($row['data']);
                         $this->sp_write($wpdb->query('COMMIT'));$result=['message'=>count($preview).' approved rate(s) saved.'];
                     }
