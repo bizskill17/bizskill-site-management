@@ -4805,9 +4805,12 @@ async function init(){
   bsmEnhanceSearchableSelects(document);
   App.current=BSM.initialView||'dashboard';
   if(!BSM.loggedIn){document.title='Login – '+($('.bsm-login-company-name').text().trim()||'Company');$('#bsm-login').show();return;}
-  $('#bsm-shell').show();
-  try{if(window.innerWidth>760 && localStorage.getItem('bsmSidebarCollapsed')==='1') $('#bsm-shell').addClass('bsm-sidebar-collapsed');}catch(e){}
-  $('#bsm-sidebar-toggle').attr('title',$('#bsm-shell').hasClass('bsm-sidebar-collapsed')?'Show Menu':'Collapse Menu').attr('aria-label',$('#bsm-shell').hasClass('bsm-sidebar-collapsed')?'Show Menu':'Collapse Menu');
+  // Restore the desktop layout while the shell is still hidden, before the first paint.
+  const $shell=$('#bsm-shell');
+  try{$shell.toggleClass('bsm-sidebar-collapsed',window.innerWidth>760 && localStorage.getItem('bsmSidebarCollapsed')==='1');}catch(e){}
+  const sidebarLabel=$shell.hasClass('bsm-sidebar-collapsed')?'Show Menu':'Collapse Menu';
+  $('#bsm-sidebar-toggle').attr('title',sidebarLabel).attr('aria-label',sidebarLabel);
+  $shell.show();
   if(!visibleNavGroups().some(group=>group.items.some(([key])=>key===App.current)))App.current=firstVisibleView();
   buildNav();$('#bsm-sidebar-user').text(BSM.currentUser?.name ? BSM.currentUser.name+' · '+(BSM.currentUser.is_admin?'Admin':'Employee') : '');
   openView(App.current);
