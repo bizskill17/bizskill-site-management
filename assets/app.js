@@ -5197,27 +5197,27 @@ function drawApprovedSupplierRates(){
 }
 function asrRow(id){return (App.asrRows||[]).find(r=>Number(r.id)===Number(id));}
 function asrOpenForm(r=null){
-  const old=document.getElementById('asr-rate-dialog');if(old){if(old.open)old.focus();return;}
-  const dialog=document.createElement('dialog');dialog.id='asr-rate-dialog';dialog.setAttribute('aria-labelledby','asr-form-title');
-  dialog.style.cssText='width:min(760px,calc(100vw - 28px));max-height:90vh;overflow:auto;padding:0;border:1px solid #7eb6ff;border-radius:12px;background:#fff;color:#172b49;box-shadow:0 20px 60px rgba(0,0,0,.2)';
-  const $dialog=$(dialog).html('<form id="asr-form" class="bsm-panel" novalidate style="border:0"><div class="bsm-panel-head"><h3 id="asr-form-title">'+(r?'Edit':'Add')+' Approved Supplier Rate</h3><button id="asr-form-x" type="button" class="bsm-btn bsm-btn-small" aria-label="Close">×</button></div><div class="bsm-form-grid"><label>Material *<select id="asr-item" required '+(r?'disabled':'')+'>'+asrOptions('items',r?.item_id)+'</select></label><label>Supplier *<select id="asr-vendor" required '+(r?'disabled':'')+'>'+asrOptions('vendors',r?.vendor_id)+'</select></label><label>Unit<input id="asr-unit" readonly></label><label>Approved Rate (₹) *<input id="asr-rate" type="number" min="0" step="0.01" required value="'+(r?Number(r.rate):'')+'"></label><label>Effective Date *<input id="asr-date" type="date" required max="'+esc(BSM.today||'')+'" value="'+esc(r?.effective_date||BSM.today||'')+'"></label><label>Status<select id="asr-status"><option value="active">Active</option><option value="inactive" '+(r?.status==='inactive'?'selected':'')+'>Inactive</option></select></label></div><div id="asr-form-error" role="alert" style="color:#b91c1c;padding:0 16px 8px" hidden></div><div class="bsm-form-actions"><button id="asr-form-cancel" class="bsm-btn" type="button">Cancel</button><button class="bsm-btn bsm-btn-primary" type="submit">Save Rate</button></div></form>');
+  const old=document.getElementById('asr-rate-dialog');if(old){old.querySelector('button')?.focus();return;}
+  const previousFocus=document.activeElement;
+  const dialog=document.createElement('div');dialog.id='asr-rate-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-form-title');
+  const $dialog=$(dialog).html('<form id="asr-form" class="bsm-modal-panel" novalidate><div class="bsm-modal-head"><h2 id="asr-form-title">'+(r?'Edit':'Add')+' Approved Supplier Rate</h2><button id="asr-form-x" type="button" class="bsm-icon-btn" aria-label="Close">×</button></div><div class="bsm-form-grid"><label>Material <span class="bsm-required">*</span><select id="asr-item" required '+(r?'disabled':'')+'>'+asrOptions('items',r?.item_id)+'</select></label><label>Supplier <span class="bsm-required">*</span><select id="asr-vendor" required '+(r?'disabled':'')+'>'+asrOptions('vendors',r?.vendor_id)+'</select></label><label>Unit<input id="asr-unit" readonly></label><label>Approved Rate (₹) <span class="bsm-required">*</span><input id="asr-rate" type="number" min="0" step="0.01" required value="'+(r?Number(r.rate):'')+'"></label><label>Effective Date <span class="bsm-required">*</span><input id="asr-date" type="date" required max="'+esc(BSM.today||'')+'" value="'+esc(r?.effective_date||BSM.today||'')+'"></label><label>Status<select id="asr-status"><option value="active">Active</option><option value="inactive" '+(r?.status==='inactive'?'selected':'')+'>Inactive</option></select></label></div><div id="asr-form-error" role="alert" style="color:#b91c1c;padding:0 16px 8px" hidden></div><div class="bsm-form-actions"><button id="asr-form-cancel" class="bsm-btn bsm-btn-warning" type="button">Cancel</button><button class="bsm-btn bsm-btn-primary" type="submit">Save Rate</button></div></form>');
   const $form=$dialog.find('#asr-form'),$close=$dialog.find('#asr-form-x,#asr-form-cancel'),$save=$form.find('[type=submit]'),$error=$dialog.find('#asr-form-error');
   let busy=false;
-  $close.on('click',()=>dialog.close());
-  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  function closeRateForm(){if(busy)return;$(dialog).remove();previousFocus?.focus();}
+  $close.on('click',closeRateForm);
+  $dialog.on('keydown',function(e){if(e.key==='Escape'&&!$dialog.find('.bsm-searchable-select.open').length){e.preventDefault();closeRateForm();}if(e.key==='Tab'){const $focus=$dialog.find('button,input,select,textarea,[tabindex]').filter(':visible:enabled').not('[tabindex="-1"]');if(e.shiftKey&&document.activeElement===$focus[0]){e.preventDefault();$focus.last().focus();}else if(!e.shiftKey&&document.activeElement===$focus.last()[0]){e.preventDefault();$focus.first().focus();}}});
   $dialog.find('#asr-item').on('change',asrUnit);
   $form.on('submit',async function(e){
     e.preventDefault();if(busy)return;$error.prop('hidden',true).empty();
     const item_id=r?.item_id||$dialog.find('#asr-item').val(),vendor_id=r?.vendor_id||$dialog.find('#asr-vendor').val(),rate=$dialog.find('#asr-rate').val(),effective_date=$dialog.find('#asr-date').val(),status=$dialog.find('#asr-status').val();
     if(!item_id||!vendor_id||rate===''||!effective_date){$error.text('Select Material and Supplier, and enter Approved Rate and Effective Date.').prop('hidden',false);return;}
     busy=true;$save.add($close).prop('disabled',true);
-    try{const data=await asrCall('save',{rows:JSON.stringify([{item_id,vendor_id,rate,effective_date,status,expected_id:r?.id||0}])});dialog.close();showToast(data.message);await loadApprovedSupplierRates();}
+    try{const data=await asrCall('save',{rows:JSON.stringify([{item_id,vendor_id,rate,effective_date,status,expected_id:r?.id||0}])});busy=false;closeRateForm();showToast(data.message);await loadApprovedSupplierRates();}
     catch(e){$error.text(e.message).prop('hidden',false);}
     finally{busy=false;$save.add($close).prop('disabled',false);}
   });
   (document.querySelector('.bsm-app')||document.body).appendChild(dialog);
-  asrUnit();bsmEnhanceSearchableSelects($dialog);dialog.showModal();
+  asrUnit();bsmEnhanceSearchableSelects($dialog);$dialog.find('#asr-form-x').focus();
 }
 function asrUnit(){const item=(App.options.items||[]).find(x=>String(x.id)===$('#asr-item').val());$('#asr-unit').val(labelFor('units',item?.unit_id)||'');}
 $(document).on('input','#asr-search',drawApprovedSupplierRates).on('change','#asr-filter-item,#asr-filter-vendor,#asr-filter-status,#asr-group',drawApprovedSupplierRates)
