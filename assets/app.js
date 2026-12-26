@@ -5242,21 +5242,28 @@ $(document).on('input','#asr-search',drawApprovedSupplierRates).on('change','#as
 .on('click','.asr-edit',function(){const r=asrRow($(this).data('id'));if(r)asrOpenForm(r);})
 .on('click','.asr-close',()=>$('#asr-panel').empty())
 .on('click','.asr-delete',async function(){const r=asrRow($(this).data('id'));if(!r||!confirm('Delete this supplier rate? Its revision history will be retained.'))return;try{const data=await asrCall('delete',{item_id:r.item_id,vendor_id:r.vendor_id,expected_id:r.id});showToast(data.message);await loadApprovedSupplierRates();}catch(e){showToast(e.message,true);}})
-.on('click','.asr-history',function(){const r=asrRow($(this).data('id'));if(r)asrOpenHistory(r);});
-async function asrOpenHistory(r){
+.on('click','.asr-history',async function(){
+  const r=asrRow($(this).data('id'));if(!r||App.asrHistoryPending)return;
+  const $button=$(this).prop('disabled',true).attr('aria-busy','true');App.asrHistoryPending=true;
+  try{
+    const response=await $.ajax({url:BSM.ajax,method:'POST',timeout:15000,data:{action:'bsm_approved_supplier_rates',nonce:BSM.nonce,op:'history',item_id:r.item_id,vendor_id:r.vendor_id}});
+    if(!response.success)throw Error(response.data?.message||'Unable to load rate history.');
+    if(App.current==='approved_supplier_rates'&&this.isConnected)asrOpenHistory(r,response.data?.rows||[]);
+  }catch(e){showToast(e.responseJSON?.data?.message||e.message||'Unable to load rate history. Please try again.',true);}
+  finally{App.asrHistoryPending=false;$button.prop('disabled',false).removeAttr('aria-busy');}
+});
+function asrOpenHistory(r,rows){
   const old=document.getElementById('asr-history-dialog');if(old){old.querySelector('button')?.focus();return;}
   const previousFocus=document.activeElement,dialog=document.createElement('div');
   dialog.id='asr-history-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-history-title');
-  const $dialog=$(dialog).html('<div class="bsm-modal-panel"><div class="bsm-modal-head"><h2 id="asr-history-title">Rate History – '+esc(r.item_name)+' / '+esc(r.vendor_name)+'</h2><button type="button" class="bsm-icon-btn asr-history-close" aria-label="Close">×</button></div><div id="asr-history-content"><div class="bsm-loading" role="status">Loading…</div></div><div class="bsm-form-actions"><button type="button" class="bsm-btn asr-history-close">Close</button></div></div>');
+  const $dialog=$(dialog).html('<div class="bsm-modal-panel"><div class="bsm-modal-head"><h2 id="asr-history-title">Rate History – '+esc(r.item_name)+' / '+esc(r.vendor_name)+'</h2><button type="button" class="bsm-icon-btn asr-history-close" aria-label="Close">×</button></div><div id="asr-history-content"></div><div class="bsm-form-actions"><button type="button" class="bsm-btn asr-history-close">Close</button></div></div>');
   const close=()=>{$dialog.remove();previousFocus?.focus();};
   $dialog.find('.asr-history-close').on('click',close);
   $dialog.on('keydown',function(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const $focus=$dialog.find('button:visible:enabled');if(e.shiftKey&&document.activeElement===$focus[0]){e.preventDefault();$focus.last().focus();}else if(!e.shiftKey&&document.activeElement===$focus.last()[0]){e.preventDefault();$focus.first().focus();}}});
-  (document.querySelector('.bsm-app')||document.body).appendChild(dialog);$dialog.find('.asr-history-close').first().focus();
-  try{
-    const data=await asrCall('history',{item_id:r.item_id,vendor_id:r.vendor_id});if(!dialog.isConnected)return;
-    const rows=data.rows||[],statusLabel=value=>String(value||'').replace(/^./,c=>c.toUpperCase());
+
+  const statusLabel=value=>String(value||'').replace(/^./,c=>c.toUpperCase());
     $dialog.find('#asr-history-content').html('<div class="bsm-table-wrap"><table><thead><tr><th class="num">Previous Rate</th><th class="num">Revised Rate</th><th>Unit</th><th>Effective Date</th><th>Status</th><th>Updated By</th><th>Updated Date &amp; Time</th></tr></thead><tbody>'+(rows.length?rows.map((x,i)=>'<tr><td class="num">'+(rows[i+1]?moneyFmt(rows[i+1].rate):'—')+'</td><td class="num">'+moneyFmt(x.rate)+'</td><td>'+esc(x.unit_name||'—')+'</td><td>'+dateFmt(x.effective_date)+'</td><td>'+esc(statusLabel(x.status))+'</td><td>'+esc(x.updated_by_name||'—')+'</td><td>'+dateFmt(x.updated_at)+' '+esc(String(x.updated_at||'').slice(11))+'</td></tr>').join(''):'<tr><td colspan="7" class="bsm-empty">No rate history found.</td></tr>')+'</tbody></table></div>');
-  }catch(e){if(dialog.isConnected)$dialog.find('#asr-history-content').html('<div class="bsm-empty" role="alert">'+esc(e.message)+'</div>');}
+  (document.querySelector('.bsm-app')||document.body).appendChild(dialog);$dialog.find('.asr-history-close').first().focus();
 }
 function asrDownload(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function asrOpenUpload(selectedFile){
