@@ -3332,3 +3332,9 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 .bsm-app #asr-filter-strip #asr-search{width:100%!important;min-width:0!important;max-width:none!important;margin:0!important;height:44px!important;box-sizing:border-box}
 .bsm-app #asr-action-toolbar{display:flex!important;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 16px}
 @media(max-width:760px){.bsm-app #asr-filter-strip>label,.bsm-app #asr-filter-strip>label.asr-search-label{flex:1 1 42%}.bsm-app #asr-action-toolbar{padding:8px 10px;gap:7px}}
+
+/* Main approved supplier rate search retains the standard large search-field appearance. */
+.bsm-app #asr-filter-strip>label.asr-search-label{flex:0 1 320px;min-width:180px!important;max-width:320px}
+.bsm-app #asr-filter-strip #asr-search{font-size:20px!important;font-weight:400!important;line-height:1.2!important;padding:9px 13px!important;height:44px!important;border:1px solid #7eb6ff!important;border-radius:9px!important;background:#fbfdff!important;color:#111!important;text-align:left}
+.bsm-app #asr-filter-strip #asr-search::placeholder{color:#111!important;opacity:1!important;font-size:20px!important;font-weight:400!important}
+@media(max-width:760px){.bsm-app #asr-filter-strip>label.asr-search-label{flex:1 1 100%;min-width:0!important;max-width:none}}
