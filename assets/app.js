@@ -5241,7 +5241,7 @@ $(document).on('input','#asr-search',drawApprovedSupplierRates).on('change','#as
 .on('click','#asr-clear',function(){$('#asr-search,#asr-filter-item,#asr-filter-vendor,#asr-filter-status').val('');$('#asr-group').val('item');$('#asr-filter-item,#asr-filter-vendor,#asr-filter-status,#asr-group').each(function(){bsmRefreshSearchableSelect(this);});drawApprovedSupplierRates();})
 .on('click','.asr-edit',function(){const r=asrRow($(this).data('id'));if(r)asrOpenForm(r);})
 .on('click','.asr-close',()=>$('#asr-panel').empty())
-.on('click','.asr-delete',async function(){const r=asrRow($(this).data('id'));if(!r||!confirm('Delete this supplier rate? Its revision history will be retained.'))return;try{const data=await asrCall('delete',{item_id:r.item_id,vendor_id:r.vendor_id,expected_id:r.id});showToast(data.message);await loadApprovedSupplierRates();}catch(e){showToast(e.message,true);}})
+.on('click','.asr-delete',async function(){const r=asrRow($(this).data('id'));if(!r||!confirm('Delete this supplier rate? A new entry for this material and supplier will start fresh rate history.'))return;try{const data=await asrCall('delete',{item_id:r.item_id,vendor_id:r.vendor_id,expected_id:r.id});showToast(data.message);await loadApprovedSupplierRates();}catch(e){showToast(e.message,true);}})
 .on('click','.asr-history',async function(){
   const r=asrRow($(this).data('id'));if(!r||App.asrHistoryPending)return;
   const $button=$(this).prop('disabled',true).attr('aria-busy','true');App.asrHistoryPending=true;

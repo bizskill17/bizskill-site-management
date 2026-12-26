@@ -56,7 +56,7 @@ trait BSM_Approved_Supplier_Rates {
         $old=$this->supplier_rate_current($item['id'],$vendor['id']);
         if($old && $date<$old['effective_date']) throw new Exception('Effective date cannot precede the latest revision ('.$old['effective_date'].').');
         $data=['item_id'=>(int)$item['id'],'vendor_id'=>(int)$vendor['id'],'unit_id'=>$unit,'rate'=>$rate,'effective_date'=>$date,'status'=>$status];
-        return ['data'=>$data,'material'=>$item['item_name'],'supplier'=>$vendor['vendor_name'],'unit'=>$unit_name,'previous_rate'=>$old['rate']??null,'expected_id'=>(int)($old&&$old['status']!=='deleted'?$old['id']:0),'action'=>$old&&$old['status']!=='deleted'?'Update':'Add'];
+        return ['data'=>$data,'material'=>$item['item_name'],'supplier'=>$vendor['vendor_name'],'unit'=>$unit_name,'previous_rate'=>($old&&$old['status']!=='deleted'?$old['rate']:null),'expected_id'=>(int)($old&&$old['status']!=='deleted'?$old['id']:0),'action'=>$old&&$old['status']!=='deleted'?'Update':'Add'];
     }
     private function supplier_rate_append($data) {
         global $wpdb;
@@ -81,7 +81,7 @@ trait BSM_Approved_Supplier_Rates {
                 wp_send_json_success(['rows'=>array_map(fn($r)=>array_intersect_key($r,array_flip(['item_id','vendor_id','unit_id','rate','effective_date'])),$rows)]);
             }
             if($op==='history') {
-                $rows=$wpdb->get_results($wpdb->prepare("SELECT r.*,COALESCE(a.name,w.display_name) updated_by_name,u.unit_name FROM {$p}approved_supplier_rates r LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by LEFT JOIN {$p}units u ON u.id=r.unit_id WHERE r.item_id=%d AND r.vendor_id=%d ORDER BY r.effective_date DESC,r.id DESC",(int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0)),ARRAY_A);
+                $rows=$wpdb->get_results($wpdb->prepare("SELECT r.*,COALESCE(a.name,w.display_name) updated_by_name,u.unit_name FROM {$p}approved_supplier_rates r LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by LEFT JOIN {$p}units u ON u.id=r.unit_id WHERE r.item_id=%d AND r.vendor_id=%d AND r.id>COALESCE((SELECT MAX(d.id) FROM {$p}approved_supplier_rates d WHERE d.item_id=r.item_id AND d.vendor_id=r.vendor_id AND d.status='deleted'),0) ORDER BY r.effective_date DESC,r.id DESC",(int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0)),ARRAY_A);
                 wp_send_json_success(['rows'=>$rows?:[]]);
             }
             if(!in_array($op,['save','delete','preview','import'],true)) throw new Exception('Invalid operation.');
@@ -99,7 +99,7 @@ trait BSM_Approved_Supplier_Rates {
                     $data=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));
                     $data['effective_date']=current_time('Y-m-d');$data['status']='deleted';$this->supplier_rate_append($data);
                     $this->sp_write($wpdb->query('COMMIT'));
-                    $result=['message'=>'Approved rate deleted. History retained.'];
+                    $result=['message'=>'Approved rate deleted. Re-adding will start fresh history.'];
                 } else {
                     $preview=[];$seen=[];$errors=0;
                     foreach($inputs as $i=>$input){
