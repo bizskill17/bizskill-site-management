@@ -4053,7 +4053,7 @@ function bsmRenderSearchableOptions($select,$wrap,query='',filter=true){
   if(!poQuote){$menu.html(options+addSupplier);return;}
   // Keep the header/search input mounted while filtering, so typing retains focus.
   if(!$menu.find('.asr-po-menu-header').length){
-    $menu.html('<div class="asr-po-menu-header" style="position:sticky;top:0;z-index:2;background:#fff;padding:6px;border-bottom:1px solid #dbe5f0"><div role="group" aria-label="Supplier list" style="display:flex;gap:3px;background:#edf3fb;border:1px solid #d7e4f4;border-radius:7px;padding:3px;margin-bottom:6px"><button type="button" class="asr-po-tab" data-mode="approved">Approved Suppliers</button><button type="button" class="asr-po-tab" data-mode="all">All Suppliers</button></div><input type="search" autocomplete="off" class="asr-po-menu-search" aria-label="Search suppliers" placeholder="Search supplier..." style="display:block;width:100%;box-sizing:border-box;min-height:32px;height:32px;border:1px solid #a7c5ed;border-radius:6px;background:#fff;padding:5px 8px;font-size:12px"></div><div class="asr-po-menu-options"></div>');
+    $menu.html('<div class="asr-po-menu-header" style="flex:0 0 auto;position:relative;z-index:1;box-sizing:border-box;background:#fff;padding:6px;border-bottom:1px solid #dbe5f0"><div role="group" aria-label="Supplier list" style="display:flex;gap:3px;background:#edf3fb;border:1px solid #d7e4f4;border-radius:7px;padding:3px;margin-bottom:6px"><button type="button" class="asr-po-tab" data-mode="approved">Approved Suppliers</button><button type="button" class="asr-po-tab" data-mode="all">All Suppliers</button></div><input type="search" autocomplete="off" class="asr-po-menu-search" aria-label="Search suppliers" placeholder="Search supplier..." style="display:block;width:100%;box-sizing:border-box;min-height:32px;height:32px;border:1px solid #a7c5ed;border-radius:6px;background:#fff;padding:5px 8px;font-size:12px"></div><div class="asr-po-menu-options" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain"></div>');
   }
   $menu.find('.asr-po-tab').each(function(){
     const active=(this.dataset.mode==='all')===showAll;
@@ -4069,17 +4069,17 @@ $(document).on('click','.asr-po-tab',function(e){
   const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select');
   $select.data('asr-show-all',this.dataset.mode==='all');
   bsmOpenSearchable($wrap,true);
-  $wrap.find('.bsm-select-menu').scrollTop(0);
+  $wrap.find('.asr-po-menu-options').scrollTop(0);
   $wrap.find('.asr-po-menu-search')[0]?.focus({preventScroll:true});
 });
 $(document).on('input','.asr-po-menu-search',function(){
   const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select');
-  bsmRenderSearchableOptions($select,$wrap,this.value,true);
-  $wrap.find('.bsm-select-menu').scrollTop(0);
+  bsmOpenSearchable($wrap,true);
+  $wrap.find('.asr-po-menu-options').scrollTop(0);
 });
 $(document).on('click','.bsm-select-add-supplier',function(e){
   e.preventDefault();e.stopPropagation();
-  const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select'),name=$wrap.find('.bsm-select-search').val();
+  const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select'),name=$wrap.find($select.is('#po_direct_items .po-direct-quote-supplier')?'.asr-po-menu-search':'.bsm-select-search').val();
   bsmCloseSearchable($wrap);
   quickAddMaster('vendors',$select);
   $('#bsm-quick-body input[name="vendor_name"]').val(name||'');
@@ -4088,7 +4088,12 @@ function bsmCloseSearchable($wrap,restore=true){
   if(!$wrap || !$wrap.length) return;
   $wrap.prev('select').removeData('asr-show-all');
   $wrap.removeClass('open drop-up invoice-item-open bsm-item-dropdown-open bsm-po-vendor-dropdown-open');
-  $wrap.find('.bsm-select-menu').css({position:'',top:'',bottom:'',left:'',right:'',width:'',minWidth:'',maxWidth:'',maxHeight:''});
+  const $menu=$wrap.find('.bsm-select-menu');
+  if($wrap.prev('select').is('#po_direct_items .po-direct-quote-supplier')&&$menu.length){
+    ['display','flex-direction','overflow','height','box-sizing'].forEach(p=>$menu[0].style.removeProperty(p));
+    $menu.find('.asr-po-menu-options').scrollTop(0);
+  }
+  $menu.css({position:'',top:'',bottom:'',left:'',right:'',width:'',minWidth:'',maxWidth:'',maxHeight:''});
   $wrap.find('.bsm-select-arrow').text('⌄');
   if(restore){
     const $select=$wrap.prev('select');
@@ -4139,14 +4144,24 @@ function bsmOpenSearchable($wrap,preserveQuery=false){
     const left=Math.max(8,Math.min(rect.left,vw-width-8));
     const below=vh-rect.bottom-8;
     const above=rect.top-8;
-    const needed=Math.min(250,$menu[0].scrollHeight+2);
-    const dropUp=below<($select.is('#po_direct_items .po-direct-quote-supplier')?needed+8:150) && above>below;
-    const height=Math.max(36,Math.min(250,$menu[0].scrollHeight+2,(dropUp?above:below)-8));
+    let naturalHeight=$menu[0].scrollHeight+2;
+    const menuStyle=$menu[0].style;
+    if(poQuote){
+      // Make the dropdown itself a non-scrolling flex panel. Only the list can scroll.
+      Object.entries({position:'fixed',width:width+'px','min-width':'0','max-width':width+'px',display:'flex','flex-direction':'column',overflow:'hidden',height:'auto','max-height':'none','box-sizing':'border-box'}).forEach(([key,value])=>menuStyle.setProperty(key,value,'important'));
+      const header=$menu.find('.asr-po-menu-header')[0],list=$menu.find('.asr-po-menu-options')[0];
+      const css=window.getComputedStyle($menu[0]);
+      const chrome=['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((n,k)=>n+(parseFloat(css[k])||0),0);
+      naturalHeight=(header?.offsetHeight||0)+(list?.scrollHeight||0)+chrome+2;
+      $menu.scrollTop(0);
+    }
+    const needed=Math.min(250,naturalHeight);
+    const dropUp=below<(poQuote?needed+8:150) && above>below;
+    const height=Math.max(36,Math.min(250,naturalHeight,(dropUp?above:below)-8));
     const top=dropUp?Math.max(8,rect.top-height-4):rect.bottom+4;
     $wrap.addClass('bsm-po-vendor-dropdown-open').toggleClass('drop-up',dropUp);
     // Override legacy Pending PO !important widths, which otherwise push the menu off-screen.
-    const menuStyle=$menu[0].style;
-    Object.entries({position:'fixed',top:top+'px',bottom:'auto',left:left+'px',right:'auto',width:width+'px','min-width':'0','max-width':width+'px','max-height':height+'px'}).forEach(([key,value])=>menuStyle.setProperty(key,value,'important'));
+    Object.entries({position:'fixed',top:top+'px',bottom:'auto',left:left+'px',right:'auto',width:width+'px','min-width':'0','max-width':width+'px','max-height':height+'px',...(poQuote?{height:height+'px'}:{})}).forEach(([key,value])=>menuStyle.setProperty(key,value,'important'));
     return;
   }
   if(itemSelect && rect && $menu.length){
