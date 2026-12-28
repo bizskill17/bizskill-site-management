@@ -59,16 +59,15 @@ async function holidayTemplate(){
  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 
-const rateKeys=['material','supplier','unit','rate','effective_date','status'];
+const rateKeys=['material','supplier','unit','rate','status'];
 function rateColumns(entries){
- const names=['material','supplier','unit','approved rate','effective date','status'];
+ const names=['material','supplier','unit','approved rate','status'];
  const cols={};for(const [key,val] of entries){const name=String(val).trim().toLowerCase().replace(/^\ufeff/,'');const i=names.indexOf(name);if(i>=0)cols[rateKeys[i]]=key;}
- if(rateKeys.some(k=>!(k in cols)))throw Error('Use the approved supplier rate template with all six headings.');
+ if(rateKeys.some(k=>!(k in cols)))throw Error('Use the approved supplier rate template with all five required headings.');
  return cols;
 }
 function rateRecord(cols,get){
  const row={};for(const k of rateKeys)row[k]=String(get(cols[k])??'').trim();
- if(/^\d+(\.\d+)?$/.test(row.effective_date)){try{row.effective_date=holidayDate(row.effective_date);}catch(e){/* server validates */}}
  return row;
 }
 async function readRates(file){
@@ -92,7 +91,7 @@ async function rateWorkbook(headers,rows){
  const blob=await template([]),zip=await (zipClass()).loadAsync(blob);
  zip.file('xl/workbook.xml',declaration+'<workbook xmlns="'+NS+'" xmlns:r="'+REL+'"><sheets><sheet name="Approved Rates" sheetId="1" r:id="rId1"/></sheets></workbook>');
  const data=[headers,...rows].map((r,i)=>'<row r="'+(i+1)+'">'+r.map((val,j)=>{const ref=String.fromCharCode(65+j)+(i+1);return typeof val==='number'&&Number.isFinite(val)?'<c r="'+ref+'"><v>'+val+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+xml(val)+'</t></is></c>';}).join('')+'</row>').join('');
- zip.file('xl/worksheets/sheet1.xml',declaration+'<worksheet xmlns="'+NS+'"><cols><col min="1" max="2" width="32" customWidth="1"/><col min="3" max="6" width="20" customWidth="1"/></cols><sheetData>'+data+'</sheetData></worksheet>');
+ zip.file('xl/worksheets/sheet1.xml',declaration+'<worksheet xmlns="'+NS+'"><cols><col min="1" max="2" width="32" customWidth="1"/><col min="3" max="5" width="20" customWidth="1"/></cols><sheetData>'+data+'</sheetData></worksheet>');
  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 global.BSMExcel={template,read,holidayTemplate,rateWorkbook,readRates};

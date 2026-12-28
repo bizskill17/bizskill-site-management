@@ -22,13 +22,6 @@ trait BSM_Approved_Supplier_Rates {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}approved_supplier_rates WHERE item_id=%d AND vendor_id=%d ORDER BY effective_date DESC,id DESC LIMIT 1",$item,$vendor),ARRAY_A);
     }
-    private function supplier_rate_date($value) {
-        $value=trim((string)$value);
-        if(preg_match('/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/',$value,$m)) $value=sprintf('%04d-%02d-%02d',$m[3],$m[2],$m[1]);
-        if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$value,$m)||!checkdate((int)$m[2],(int)$m[3],(int)$m[1])) throw new Exception('Enter a valid effective date.');
-        if($value>current_time('Y-m-d')) throw new Exception('Effective date cannot be in the future.');
-        return $value;
-    }
     private function supplier_rate_master($value,$type) {
         global $wpdb;$p=$this->prefix;
         $value=trim((string)$value);$column=$type==='items'?'item_name':'vendor_name';
@@ -52,7 +45,7 @@ trait BSM_Approved_Supplier_Rates {
         if(!preg_match('/^\d{1,14}(\.\d{1,2})?$/D',$rate)) throw new Exception('Enter a non-negative approved rate with up to two decimals.');
         $status=strtolower(trim((string)($input['status']??'active')));
         if(!in_array($status,['active','inactive'],true)) throw new Exception('Status must be Active or Inactive.');
-        $date=$this->supplier_rate_date($input['effective_date']??'');
+        $date=current_time('Y-m-d');
         $old=$this->supplier_rate_current($item['id'],$vendor['id']);
         if($old && $date<$old['effective_date']) throw new Exception('Effective date cannot precede the latest revision ('.$old['effective_date'].').');
         $data=['item_id'=>(int)$item['id'],'vendor_id'=>(int)$vendor['id'],'unit_id'=>$unit,'rate'=>$rate,'effective_date'=>$date,'status'=>$status];

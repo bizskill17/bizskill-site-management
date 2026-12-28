@@ -1755,7 +1755,8 @@ final class BSM_Site_Management {
         $js_version = self::VERSION . '-' . (file_exists($asset_path . 'app.js') ? substr(hash_file('sha256', $asset_path . 'app.js'), 0, 16) : '0');
         wp_enqueue_style('bsm-app', $asset_url . 'app.css', [], $css_version);
         wp_enqueue_script('bsm-jszip', $asset_url . 'vendor/jszip.min.js', [], '3.10.1', true);
-        wp_enqueue_script('bsm-boq-excel', $asset_url . 'boq-excel.js', ['bsm-jszip'], self::VERSION, true);
+        $excel_version = self::VERSION . '-' . (file_exists($asset_path . 'boq-excel.js') ? substr(hash_file('sha256', $asset_path . 'boq-excel.js'), 0, 16) : '0');
+        wp_enqueue_script('bsm-boq-excel', $asset_url . 'boq-excel.js', ['bsm-jszip'], $excel_version, true);
         wp_enqueue_script('bsm-app', $asset_url . 'app.js', ['jquery','bsm-boq-excel'], $js_version, true);
         global $wpdb;
         $plugin_user = is_user_logged_in() ? $wpdb->get_row($wpdb->prepare("SELECT id,role,assigned_sites,allowed_views FROM {$this->prefix}users WHERE wp_user_id=%d LIMIT 1", get_current_user_id()), ARRAY_A) : null;
