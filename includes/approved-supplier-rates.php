@@ -7,7 +7,7 @@ trait BSM_Approved_Supplier_Rates {
         global $wpdb; $p=$this->prefix;
         $where=$date ? $wpdb->prepare('r.effective_date<=%s',$date) : '1=1';
         if($item_ids) $where.=' AND r.item_id IN ('.implode(',',array_map('intval',$item_ids)).')';
-        $rows=$wpdb->get_results("SELECT r.*,i.item_name,v.vendor_name,u.unit_name,COALESCE(a.name,w.display_name) updated_by_name
+        $rows=$wpdb->get_results("SELECT r.*,i.item_name,i.status item_status,v.vendor_name,v.status vendor_status,u.unit_name,COALESCE(a.name,w.display_name) updated_by_name
           FROM {$p}approved_supplier_rates r LEFT JOIN {$p}items i ON i.id=r.item_id
           LEFT JOIN {$p}vendors v ON v.id=r.vendor_id LEFT JOIN {$p}units u ON u.id=r.unit_id
           LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by
@@ -112,7 +112,7 @@ trait BSM_Approved_Supplier_Rates {
                 $date=$this->sp_date(wp_unslash($_POST['date']??current_time('Y-m-d')));
                 $ids=array_values(array_unique(array_filter(array_map('intval',explode(',',sanitize_text_field($_POST['item_ids']??''))))));
                 if(!$ids||count($ids)>1000) throw new Exception('Select valid materials.');
-                $rows=array_values(array_filter($this->supplier_rate_rows($date,$ids),fn($r)=>$r['status']==='active'));
+                $rows=array_values(array_filter($this->supplier_rate_rows($date,$ids),fn($r)=>$r['status']==='active'&&$r['vendor_status']==='active'&&$r['item_status']==='active'&&trim((string)$r['vendor_name'])!==''));
                 wp_send_json_success(['rows'=>array_map(fn($r)=>array_intersect_key($r,array_flip(['item_id','vendor_id','unit_id','rate','effective_date'])),$rows)]);
             }
             if($op==='history') {

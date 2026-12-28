@@ -5191,22 +5191,29 @@ async function loadApprovedSupplierRates(){
   try{const data=await asrCall('list');if(App.current!=='approved_supplier_rates')return;App.asrRows=data.rows||[];App.asrAdmin=data.admin;drawApprovedSupplierRates();}
   catch(e){$('#asr-list').text(e.message);showToast(e.message,true);}
 }
+function asrSupplierLabel(r){
+  const name=String(r.vendor_name||'').trim();
+  return name ? name+(r.vendor_status==='inactive'?' (Inactive)':'') : 'Missing Supplier #'+r.vendor_id;
+}
+function asrItemLabel(r){return String(r.item_name||'').trim()||'Missing Material #'+r.item_id;}
+function asrRateUnavailable(r){return !String(r.vendor_name||'').trim()||!String(r.item_name||'').trim()||('vendor_status' in r&&r.vendor_status!=='active')||('item_status' in r&&r.item_status!=='active');}
 function asrFiltered(){
   const search=String($('#asr-search').val()||'').trim().toLowerCase(),item=$('#asr-filter-item').val(),vendor=$('#asr-filter-vendor').val(),status=$('#asr-filter-status').val();
-  return (App.asrRows||[]).filter(r=>(!item||String(r.item_id)===item)&&(!vendor||String(r.vendor_id)===vendor)&&(!status||r.status===status)&&[r.item_id,r.item_name,r.vendor_name,r.unit_name,r.rate].join(' ').toLowerCase().includes(search));
+  return (App.asrRows||[]).filter(r=>(!item||String(r.item_id)===item)&&(!vendor||String(r.vendor_id)===vendor)&&(!status||r.status===status)&&[r.item_id,asrItemLabel(r),r.vendor_id,asrSupplierLabel(r),r.unit_name,r.rate].join(' ').toLowerCase().includes(search));
 }
 function drawApprovedSupplierRates(){
   const rows=asrFiltered(),group=$('#asr-group').val(),groups=new Map();
   rows.forEach(r=>{const key=group==='item'?String(r.item_id):group==='vendor'?String(r.vendor_id):'all';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);});
   let h='<div class="bsm-table-wrap"><table><thead><tr><th>Material</th><th>Supplier</th><th>Unit</th><th class="num">Approved Rate (₹)</th><th>Status</th><th>Actions</th></tr></thead><tbody>';
-  for(const [key,list] of groups){if(group!=='none')h+='<tr><th colspan="6">'+esc(group==='item'?list[0].item_name||'Material #'+key:list[0].vendor_name||'Supplier #'+key)+' ('+list.length+')</th></tr>';
-    for(const r of list)h+='<tr><td>'+esc(r.item_name||'—')+'</td><td>'+esc(r.vendor_name||'—')+'</td><td>'+esc(r.unit_name||'—')+'</td><td class="num">'+moneyFmt(r.rate)+'</td><td><span class="bsm-pill">'+esc(r.status)+'</span></td><td class="bsm-actions"><button type="button" class="asr-edit bsm-action-edit" data-id="'+Number(r.id)+'" title="Edit rate" aria-label="Edit rate">✎</button><button type="button" class="asr-history" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:26px;height:24px;line-height:1" data-id="'+Number(r.id)+'" title="Rate history" aria-label="Rate history"><svg aria-hidden="true" style="display:block" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></button>'+(App.asrAdmin?'<button type="button" class="asr-delete bsm-action-delete" data-id="'+Number(r.id)+'" title="Delete rate" aria-label="Delete rate"><img class="bsm-delete-icon" src="'+esc(BSM.deleteIcon)+'" alt=""></button>':'')+'</td></tr>';
+  for(const [key,list] of groups){if(group!=='none')h+='<tr><th colspan="6">'+esc(group==='item'?asrItemLabel(list[0]):asrSupplierLabel(list[0]))+' ('+list.length+')</th></tr>';
+    for(const r of list)h+='<tr><td>'+esc(asrItemLabel(r))+'</td><td>'+esc(asrSupplierLabel(r))+'</td><td>'+esc(r.unit_name||'—')+'</td><td class="num">'+moneyFmt(r.rate)+'</td><td><span class="bsm-pill">'+esc(asrRateUnavailable(r)?'Unavailable':r.status)+'</span></td><td class="bsm-actions"><button type="button" class="asr-edit bsm-action-edit" data-id="'+Number(r.id)+'" title="Edit rate" aria-label="Edit rate">✎</button><button type="button" class="asr-history" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:26px;height:24px;line-height:1" data-id="'+Number(r.id)+'" title="Rate history" aria-label="Rate history"><svg aria-hidden="true" style="display:block" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></button>'+(App.asrAdmin?'<button type="button" class="asr-delete bsm-action-delete" data-id="'+Number(r.id)+'" title="Delete rate" aria-label="Delete rate"><img class="bsm-delete-icon" src="'+esc(BSM.deleteIcon)+'" alt=""></button>':'')+'</td></tr>';
   }
   if(!rows.length)h+='<tr><td colspan="6" class="bsm-empty">No approved supplier rates found.</td></tr>';
   $('#asr-list').html(h+'</tbody></table></div>');
 }
 function asrRow(id){return (App.asrRows||[]).find(r=>Number(r.id)===Number(id));}
 function asrOpenForm(r=null){
+  if(r&&asrRateUnavailable(r))return showToast('The linked material or supplier is missing or inactive. Restore the master record or remove this rate and add it against the correct active master.',true);
   const old=document.getElementById('asr-rate-dialog');if(old){old.querySelector('button')?.focus();return;}
   const previousFocus=document.activeElement;
   const dialog=document.createElement('div');dialog.id='asr-rate-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-form-title');
@@ -5288,8 +5295,9 @@ function renumberItemSupplierRates(){
 function addItemSupplierRateRow($rows,r=null){
   if($rows.children().length>=1000){showToast('Maximum 1,000 approved rates per item.',true);return;}
   let options=asrOptions('vendors',r?.vendor_id);
-  if(r&&!(App.options.vendors||[]).some(v=>String(v.id)===String(r.vendor_id)))options+='<option value="'+Number(r.vendor_id)+'" selected>'+esc(r.vendor_name||'Supplier #'+r.vendor_id)+'</option>';
+  if(r&&!(App.options.vendors||[]).some(v=>String(v.id)===String(r.vendor_id)))options+='<option value="'+Number(r.vendor_id)+'" selected>'+esc(asrSupplierLabel(r))+'</option>';
   const $row=$('<tr><td class="item-rate-no"></td><td><select class="item-rate-vendor" aria-label="Supplier" '+(r?'disabled':'')+'>'+options+'</select></td><td><input type="number" min="0" step="0.01" class="item-rate-value num" aria-label="Approved Rate" value="'+(r?Number(r.rate):'')+'"></td><td><select class="item-rate-status" aria-label="Status"><option value="active">Active</option><option value="inactive" '+(r?.status==='inactive'?'selected':'')+'>Inactive</option></select></td><td class="bsm-actions">'+(r?'<button type="button" class="item-rate-history" title="Rate History" aria-label="Rate History" style="display:inline-flex;align-items:center;vertical-align:middle"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></button>':'')+'<button type="button" class="item-rate-remove bsm-action-delete" title="Remove rate" aria-label="Remove rate"><img src="'+esc(BSM.deleteIcon)+'" class="bsm-delete-icon" alt=""></button></td></tr>');
+  if(r&&asrRateUnavailable(r))$row.find('.item-rate-value,.item-rate-status').prop('disabled',true).attr('title','Linked master is missing or inactive. Remove this rate or restore the master.');
   $row.data('record',r);$rows.append($row);bsmEnhanceSearchableSelects($row);renumberItemSupplierRates();
 }
 function collectItemSupplierRates(){
@@ -5335,7 +5343,7 @@ function asrOpenHistory(r,rows){
   const old=document.getElementById('asr-history-dialog');if(old){old.querySelector('button')?.focus();return;}
   const previousFocus=document.activeElement,dialog=document.createElement('div');
   dialog.id='asr-history-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-history-title');
-  const $dialog=$(dialog).html('<div class="bsm-modal-panel"><div class="bsm-modal-head"><h2 id="asr-history-title">Rate History – '+esc(r.item_name)+' / '+esc(r.vendor_name)+'</h2><button type="button" class="bsm-icon-btn asr-history-close" aria-label="Close">×</button></div><div id="asr-history-content"></div><div class="bsm-form-actions"><button type="button" class="bsm-btn asr-history-close">Close</button></div></div>');
+  const $dialog=$(dialog).html('<div class="bsm-modal-panel"><div class="bsm-modal-head"><h2 id="asr-history-title">Rate History – '+esc(asrItemLabel(r))+' / '+esc(asrSupplierLabel(r))+'</h2><button type="button" class="bsm-icon-btn asr-history-close" aria-label="Close">×</button></div><div id="asr-history-content"></div><div class="bsm-form-actions"><button type="button" class="bsm-btn asr-history-close">Close</button></div></div>');
   const close=()=>{$dialog.remove();previousFocus?.focus();};
   $dialog.find('.asr-history-close').on('click',close);
   $dialog.on('keydown',function(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const $focus=$dialog.find('button:visible:enabled');if(e.shiftKey&&document.activeElement===$focus[0]){e.preventDefault();$focus.last().focus();}else if(!e.shiftKey&&document.activeElement===$focus.last()[0]){e.preventDefault();$focus.first().focus();}}});

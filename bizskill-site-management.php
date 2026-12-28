@@ -1990,6 +1990,7 @@ final class BSM_Site_Management {
                 if($exists("SELECT (SELECT COUNT(*) FROM {$p}material_requisitions WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}material_dispatches WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}site_receipts WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}site_consumptions WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}material_returns WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}labour_attendance WHERE site_id=%d)+(SELECT COUNT(*) FROM {$p}site_expenses WHERE site_id=%d)",$id,$id,$id,$id,$id,$id,$id)) $lock_delete('This Site already has transactions and cannot be deleted. You can mark it Inactive instead.');
                 break;
             case 'vendors':
+                if($exists("SELECT COUNT(*) FROM {$p}approved_supplier_rates WHERE vendor_id=%d",$id)) $lock_delete('This Supplier has approved rate history and cannot be deleted. Mark it Inactive instead.');
                 if($exists("SELECT (SELECT COUNT(*) FROM {$p}material_inwards WHERE vendor_id=%d)+(SELECT COUNT(*) FROM {$p}vendor_payments WHERE vendor_id=%d)",$id,$id)) $lock_delete('This Supplier is already used in transactions and cannot be deleted. You can mark it Inactive instead.');
                 break;
             case 'labour_contractors':
@@ -2005,6 +2006,7 @@ final class BSM_Site_Management {
                 if($exists("SELECT COUNT(*) FROM {$p}items WHERE unit_id=%d",$id)) $lock_delete('This Unit is already used in Item Master and cannot be deleted. You can mark it Inactive instead.');
                 break;
             case 'items':
+                if($exists("SELECT COUNT(*) FROM {$p}approved_supplier_rates WHERE item_id=%d",$id)) $lock_delete('This Item has approved rate history and cannot be deleted. Mark it Inactive instead.');
                 if($exists("SELECT (SELECT COUNT(*) FROM {$p}material_requisition_items WHERE item_id=%d)+(SELECT COUNT(*) FROM {$p}material_inward_items WHERE item_id=%d)+(SELECT COUNT(*) FROM {$p}material_dispatch_items WHERE item_id=%d)+(SELECT COUNT(*) FROM {$p}site_receipt_items WHERE item_id=%d)+(SELECT COUNT(*) FROM {$p}site_consumption_items WHERE item_id=%d)+(SELECT COUNT(*) FROM {$p}material_return_items WHERE item_id=%d)",$id,$id,$id,$id,$id,$id)) $lock_delete('This Item has already been used in transactions and cannot be deleted. You can mark it Inactive instead.');
                 break;
             case 'warehouses':
@@ -5109,6 +5111,11 @@ final class BSM_Site_Management {
         if($key==='vendor_payments') $deleted_salary_slip_id=(int)$wpdb->get_var($wpdb->prepare("SELECT salary_slip_id FROM {$this->prefix}vendor_payments WHERE id=%d AND payment_type='salary'",$id));
         if($key==='company_settings') wp_send_json_error(['message'=>'Company Settings cannot be deleted.']);
         if($key==='employee_allowance_limits' && !$this->allowance_admin_allowed()) wp_send_json_error(['message'=>'Only HO/Admin can delete Employee Allowance Limits'],403);
+        if(in_array($key,['vendors','items'],true)){
+            try{$rate_lock=$this->ops_lock('approved_supplier_rates');}
+            catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+            register_shutdown_function(function()use($wpdb,$rate_lock){$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$rate_lock));});
+        }
         $g=$this->record_guard($key,$id);
         if(!$g['can_delete']) wp_send_json_error(['message'=>$g['delete_message']?:'This record is already in use and cannot be deleted.']);
         if ($key === 'material_requisitions') {
