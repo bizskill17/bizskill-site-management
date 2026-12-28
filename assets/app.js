@@ -4035,13 +4035,25 @@ function bsmRefreshSearchableSelect(select){
 }
 function bsmRenderSearchableOptions($select,$wrap,query='',filter=true){
   const q=String(query||'').toLowerCase().trim();
-  const opts=bsmSelectOptions($select).filter(o=>o.value!=='' && !o.disabled);
+  const poQuote=$select.is('#po_direct_items .po-direct-quote-supplier');
+  const showAll=poQuote&&$select.data('asr-show-all')===true;
+  const approved=poQuote?asrPoApprovedIds($select.closest('.po-direct-row')):null;
+  const opts=bsmSelectOptions($select).filter(o=>o.value!=='' && !o.disabled&&(!poQuote||showAll||approved.has(o.value)));
   const rows=filter && q ? opts.filter(o=>o.label.toLowerCase().includes(q)) : opts;
   const current=String($select.val() ?? '');
   const $menu=$wrap.find('.bsm-select-menu');
-  const addSupplier=$select.is('.po-row-vendor,.po-quote-supplier,.po-direct-quote-supplier')&&canManageMaster('vendors')?'<button type="button" class="bsm-select-add-supplier" style="display:block;width:100%;padding:10px 12px;text-align:left;border:0;border-top:1px solid #dbe5f0;background:#f0f6ff;color:#165dd8;font-weight:600">+ Add Supplier</button>':'';
-  $menu.html((rows.length?rows.map(o=>`<button type="button" class="bsm-select-option ${o.value===current?'selected':''}" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join(''):'<div class="bsm-select-empty">No matching records found</div>')+addSupplier);
+  const addSupplier=(!poQuote||showAll)&&$select.is('.po-row-vendor,.po-quote-supplier,.po-direct-quote-supplier')&&canManageMaster('vendors')?'<button type="button" class="bsm-select-add-supplier" style="display:block;width:100%;padding:10px 12px;text-align:left;border:0;border-top:1px solid #dbe5f0;background:#f0f6ff;color:#165dd8;font-weight:600">+ Add Supplier</button>':'';
+  const toggle=poQuote?'<button type="button" class="asr-po-toggle-suppliers" style="position:sticky;top:0;z-index:1;display:block;width:100%;padding:10px 12px;text-align:left;border:0;border-bottom:1px solid #dbe5f0;background:#f0f6ff;color:#165dd8;font-weight:600">'+(showAll?'Show Approved Suppliers':'Show All Suppliers')+'</button>':'';
+  const empty=poQuote&&!showAll&&!approved.size?(App.asrPoLookupState==='loading'?'Loading approved suppliers…':App.asrPoLookupState==='failed'?'Approved rates unavailable. Show all suppliers to enter a rate manually.':'No approved suppliers for this material.'):'No matching records found';
+  $menu.html(toggle+(rows.length?rows.map(o=>`<button type="button" class="bsm-select-option ${o.value===current?'selected':''}" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join(''):'<div class="bsm-select-empty">'+esc(empty)+'</div>')+addSupplier);
 }
+$(document).on('click','.asr-po-toggle-suppliers',function(e){
+  e.preventDefault();e.stopPropagation();
+  const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select');
+  $select.data('asr-show-all',$select.data('asr-show-all')!==true);
+  bsmOpenSearchable($wrap);
+  $wrap.find('.bsm-select-search')[0]?.focus({preventScroll:true});
+});
 $(document).on('click','.bsm-select-add-supplier',function(e){
   e.preventDefault();e.stopPropagation();
   const $wrap=$(this).closest('.bsm-searchable-select'),$select=$wrap.prev('select'),name=$wrap.find('.bsm-select-search').val();
@@ -4051,6 +4063,7 @@ $(document).on('click','.bsm-select-add-supplier',function(e){
 });
 function bsmCloseSearchable($wrap,restore=true){
   if(!$wrap || !$wrap.length) return;
+  $wrap.prev('select').removeData('asr-show-all');
   $wrap.removeClass('open drop-up invoice-item-open bsm-item-dropdown-open bsm-po-vendor-dropdown-open');
   $wrap.find('.bsm-select-menu').css({position:'',top:'',bottom:'',left:'',right:'',width:'',minWidth:'',maxWidth:'',maxHeight:''});
   $wrap.find('.bsm-select-arrow').text('⌄');
@@ -4101,7 +4114,8 @@ function bsmOpenSearchable($wrap){
     const left=Math.max(8,Math.min(rect.left,vw-width-8));
     const below=vh-rect.bottom-8;
     const above=rect.top-8;
-    const dropUp=below<150 && above>below;
+    const needed=Math.min(250,$menu[0].scrollHeight+2);
+    const dropUp=below<($select.is('#po_direct_items .po-direct-quote-supplier')?needed+8:150) && above>below;
     const height=Math.max(36,Math.min(250,$menu[0].scrollHeight+2,(dropUp?above:below)-8));
     const top=dropUp?Math.max(8,rect.top-height-4):rect.bottom+4;
     $wrap.addClass('bsm-po-vendor-dropdown-open').toggleClass('drop-up',dropUp);
@@ -5386,20 +5400,40 @@ function asrOpenUpload(selectedFile){
 }
 $(document).on('click','#asr-export',async function(){try{asrDownload(await BSMExcel.rateWorkbook(asrHeaders,asrFiltered().map(r=>[String(r.item_id),String(r.vendor_id),r.unit_name,Number(r.rate),r.status])),'Approved-Supplier-Rates.xlsx');}catch(e){showToast(e.message,true);}});
 /* PO quotes are only defaulted, not locked. The PO stores its final quoted rate. */
-async function asrLoadPoRates(){
-  const date=$('#po_direct_date').val(),$rows=$('#po_direct_items .po-direct-row');if(!date||!$rows.length)return;
-  const seq=(App.asrPoSeq||0)+1;App.asrPoSeq=seq;
-  App.asrPoRates=[];const ids=[...new Set($rows.map(function(){return $(this).find('.po-direct-item').val();}).get().filter(Boolean))];
-  try{const data=await asrCall('lookup',{date,item_ids:ids.join(',')});if(seq!==App.asrPoSeq||date!==$('#po_direct_date').val())return;App.asrPoRates=data.rows||[];
-    $rows.each(function(){$(this).find('.po-direct-quote-supplier').each(function(){if($(this).val())asrFillPoRate($(this));});});
-  }catch(e){if(seq===App.asrPoSeq)showToast('Approved rates unavailable. Enter quotation rates manually.',true);}
+function asrPoApprovedIds($row){
+  const item=$row.find('.po-direct-item').val(),unit=$row.data('unit');
+  return new Set((App.asrPoRates||[]).filter(r=>String(r.item_id)===String(item)&&String(r.unit_id)===String(unit)).map(r=>String(r.vendor_id)));
 }
-function asrFillPoRate($select){
+async function asrLoadPoRates(){
+  const date=$('#po_direct_date').val(),table=$('#po_direct_items')[0],$rows=$('#po_direct_items .po-direct-row');if(!table||!$rows.length)return;
+  const seq=(App.asrPoSeq||0)+1;App.asrPoSeq=seq;
+  App.asrPoRates=[];App.asrPoLookupState=date?'loading':'failed';
+  const refreshMenus=()=>$rows.find('.po-direct-quote-supplier').each(function(){
+    const $select=$(this),$wrap=$select.next('.bsm-searchable-select');
+    if($wrap.hasClass('open'))bsmOpenSearchable($wrap);else bsmRefreshSearchableSelect(this);
+  });
+  refreshMenus();
+  if(!date)return;
+  const ids=[...new Set($rows.map(function(){return $(this).find('.po-direct-item').val();}).get().filter(Boolean))];
+  const current=()=>seq===App.asrPoSeq&&date===$('#po_direct_date').val()&&table===$('#po_direct_items')[0];
+  try{
+    const data=await asrCall('lookup',{date,item_ids:ids.join(',')});if(!current())return;
+    App.asrPoRates=data.rows||[];App.asrPoLookupState='ready';
+    $rows.find('.po-direct-quote-supplier').each(function(){if($(this).val())asrFillPoRate($(this),true);});
+    refreshMenus();
+  }catch(e){if(current()){App.asrPoLookupState='failed';$rows.find('.po-direct-quote-supplier').each(function(){if($(this).val())asrFillPoRate($(this),true);});refreshMenus();showToast('Approved rates unavailable. Use Show All Suppliers to enter quotation rates manually.',true);}}
+}
+function asrFillPoRate($select,preserveManual=false){
   const $row=$select.closest('.po-direct-row'),slot=$select.data('slot'),vendor=$select.val(),item=$row.find('.po-direct-item').val(),unit=$row.data('unit');
   const $rate=$row.find('.po-direct-quote-rate[data-slot="'+slot+'"]'),match=(App.asrPoRates||[]).find(r=>String(r.item_id)===String(item)&&String(r.vendor_id)===String(vendor)&&String(r.unit_id)===String(unit));
-  $rate.val(match?Number(match.rate).toFixed(2):'').attr('title',vendor?(match?'Approved rate':'No approved rate for this material, supplier and unit. Enter manually.'):'');
+  const current=String($rate.val()??''),oldAuto=$rate.data('asr-auto-rate'),manual=preserveManual&&current!==''&&(oldAuto==null||Number(current)!==Number(oldAuto));
+  if(!manual){
+    const value=match?Number(match.rate).toFixed(2):'';
+    $rate.val(value).data('asr-auto-rate',match?value:null);
+  }
+  $rate.attr('title',vendor?(match?'Approved rate available (editable)':'No approved rate for this material, supplier and unit. Enter manually.'):'');
   $rate.attr('placeholder',vendor&&!match?'No approved rate':'Rate ₹').trigger('input');
-  if(vendor&&!match)showToast('No approved rate available. Enter the quotation rate manually.',true);
+  if(vendor&&!match&&!preserveManual&&App.asrPoLookupState!=='loading')showToast('No approved rate available. Enter the quotation rate manually.',true);
   refreshDirectPoChosenOptions($row);
 }
 $(document).on('change','#po_direct_items .po-direct-quote-supplier',function(){asrFillPoRate($(this));});
