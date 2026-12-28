@@ -5278,7 +5278,8 @@ function renderItemSupplierRates(records){
   const $area=$('#bsm-line-items').html('<div class="bsm-lines"><div class="bsm-lines-head"><h3>Approved Suppliers Rate</h3><button type="button" id="item-rate-add" class="bsm-btn">+ Add Supplier</button></div><div class="bsm-table-wrap"><table><thead><tr><th>Sl.</th><th style="width:48%">Supplier *</th><th class="num">Approved Rate (₹) *</th><th>Status</th><th>Action</th></tr></thead><tbody id="item-rate-rows"></tbody></table></div></div>');
   $area.data('item-rate-deletions',[]);
   const $rows=$area.find('#item-rate-rows');
-  records.forEach(r=>addItemSupplierRateRow($rows,r));
+  if(records.length)records.forEach(r=>addItemSupplierRateRow($rows,r));
+  else addItemSupplierRateRow($rows);
   renumberItemSupplierRates();
 }
 function renumberItemSupplierRates(){
