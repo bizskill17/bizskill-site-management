@@ -117,10 +117,20 @@ trait BSM_Approved_Supplier_Rates {
             }
             if($op==='history') {
                 $rows=$wpdb->get_results($wpdb->prepare("SELECT r.*,COALESCE(a.name,w.display_name) updated_by_name,u.unit_name FROM {$p}approved_supplier_rates r LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by LEFT JOIN {$p}units u ON u.id=r.unit_id WHERE r.item_id=%d AND r.vendor_id=%d AND r.id>COALESCE((SELECT MAX(d.id) FROM {$p}approved_supplier_rates d WHERE d.item_id=r.item_id AND d.vendor_id=r.vendor_id AND d.status='deleted'),0) ORDER BY r.effective_date DESC,r.id DESC",(int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0)),ARRAY_A);
-                wp_send_json_success(['rows'=>$rows?:[]]);
+                if($rows===null)throw new Exception('Unable to load rate history.');
+                $repairs=[];
+                foreach($rows as $revision){
+                    if(empty($revision['relinked_from_id']))continue;
+                    $source=$wpdb->get_row($wpdb->prepare("SELECT id,item_id,vendor_id FROM {$p}approved_supplier_rates WHERE id=%d AND item_id=%d",(int)$revision['relinked_from_id'],(int)$revision['item_id']),ARRAY_A);
+                    if(!$source)continue;
+                    $prior=$wpdb->get_results($wpdb->prepare("SELECT r.*,u.unit_name,COALESCE(a.name,w.display_name) updated_by_name FROM {$p}approved_supplier_rates r LEFT JOIN {$p}units u ON u.id=r.unit_id LEFT JOIN {$wpdb->users} w ON w.ID=r.updated_by LEFT JOIN {$p}users a ON a.wp_user_id=r.updated_by WHERE r.item_id=%d AND r.vendor_id=%d AND r.id<=%d AND r.id>COALESCE((SELECT MAX(d.id) FROM {$p}approved_supplier_rates d WHERE d.item_id=r.item_id AND d.vendor_id=r.vendor_id AND d.status='deleted' AND d.id<%d),0) ORDER BY r.effective_date DESC,r.id DESC",(int)$source['item_id'],(int)$source['vendor_id'],(int)$source['id'],(int)$source['id']),ARRAY_A);
+                    if($prior===null)throw new Exception('Unable to load original supplier rate history.');
+                    $repairs[]=['vendor_id'=>(int)$source['vendor_id'],'rows'=>$prior,'repaired_at'=>$revision['updated_at']];
+                }
+                wp_send_json_success(['rows'=>$rows,'repairs'=>$repairs]);
             }
-            if(!in_array($op,['save','delete','preview','import'],true)) throw new Exception('Invalid operation.');
-            if($op==='delete'&&!$this->nt_admin()) wp_send_json_error(['message'=>'Only administrators can delete rates.'],403);
+            if(!in_array($op,['save','delete','preview','import','repair'],true)) throw new Exception('Invalid operation.');
+            if(in_array($op,['delete','repair'],true)&&!$this->nt_admin()) wp_send_json_error(['message'=>'Only administrators can delete rates or repair supplier links.'],403);
             $raw=wp_unslash($_POST['rows']??'[]');
             if(!is_string($raw)||strlen($raw)>500000) throw new Exception('Invalid or oversized upload.');
             $inputs=json_decode($raw,true);
@@ -128,7 +138,26 @@ trait BSM_Approved_Supplier_Rates {
             $lock=$op==='preview'?null:$this->ops_lock('approved_supplier_rates');
             try {
                 if($lock)$this->sp_write($wpdb->query('START TRANSACTION'));
-                if($op==='delete'){
+                if($op==='repair'){
+                    if(count($inputs)!==1||!is_array($inputs[0]))throw new Exception('Repair one approved rate at a time.');
+                    $input=$inputs[0];$item=(int)($input['item_id']??0);$old_vendor=(int)($_POST['old_vendor_id']??0);
+                    $new_vendor=(int)($input['vendor_id']??0);
+                    if(!$item||!$old_vendor||!$new_vendor||$new_vendor===$old_vendor)throw new Exception('Select a different active supplier.');
+                    $old=$this->supplier_rate_current($item,$old_vendor);
+                    if(!$old||$old['status']==='deleted'||(int)$old['id']!==(int)($input['expected_id']??0))throw new Exception('Rate changed. Refresh and retry.');
+                    $original=$wpdb->get_row($wpdb->prepare("SELECT id,vendor_name FROM {$p}vendors WHERE id=%d",$old_vendor),ARRAY_A);
+                    if($wpdb->last_error)throw new Exception('Unable to verify the original supplier.');
+                    if($original&&trim((string)$original['vendor_name'])!=='')throw new Exception('The original supplier exists. Only missing supplier links can be repaired.');
+                    $validated=$this->supplier_rate_validate($input);
+                    if($validated['expected_id']!==0)throw new Exception('An approved rate already exists for this material and supplier. Select another supplier or revise that rate separately.');
+                    $retired=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));
+                    $retired['effective_date']=current_time('Y-m-d');$retired['status']='deleted';
+                    $this->supplier_rate_append($retired);
+                    $replacement=$validated['data'];$replacement['relinked_from_id']=(int)$old['id'];
+                    $this->supplier_rate_append($replacement);
+                    $this->sp_write($wpdb->query('COMMIT'));
+                    $result=['message'=>'Supplier link repaired successfully. Original rate history retained.'];
+                }elseif($op==='delete'){
                     $old=$this->supplier_rate_current((int)($_POST['item_id']??0),(int)($_POST['vendor_id']??0));
                     if(!$old||$old['status']==='deleted'||(int)$old['id']!==(int)($_POST['expected_id']??0)) throw new Exception('Rate changed. Refresh and retry.');
                     $data=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));

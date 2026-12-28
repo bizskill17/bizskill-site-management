@@ -5213,13 +5213,15 @@ function drawApprovedSupplierRates(){
 }
 function asrRow(id){return (App.asrRows||[]).find(r=>Number(r.id)===Number(id));}
 function asrOpenForm(r=null){
-  if(r&&asrRateUnavailable(r))return showToast('The linked material or supplier is missing or inactive. Restore the master record or remove this rate and add it against the correct active master.',true);
+  const repair=!!r&&!String(r.vendor_name||'').trim()&&!!String(r.item_name||'').trim()&&r.item_status==='active';
+  if(repair&&!App.asrAdmin)return showToast('Only administrators can repair missing supplier links.',true);
+  if(r&&!repair&&asrRateUnavailable(r))return showToast('The linked material or supplier is missing or inactive. Restore the master record or remove this rate and add it against the correct active master.',true);
   const old=document.getElementById('asr-rate-dialog');if(old){old.querySelector('button')?.focus();return;}
   const previousFocus=document.activeElement;
   const dialog=document.createElement('div');dialog.id='asr-rate-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-form-title');
   let mode='material';
   const modeChoice=r?'':'<div role="group" aria-label="Rate entry mode" style="display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:14px 16px 0"><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:normal;color:#4b5563"><input type="radio" name="asr-entry-mode" value="material" checked> Material-wise</label><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:normal;color:#4b5563"><input type="radio" name="asr-entry-mode" value="supplier"> Supplier-wise</label></div>';
-  const $dialog=$(dialog).html('<form id="asr-form" class="bsm-modal-panel" novalidate><div class="bsm-modal-head"><h2 id="asr-form-title">'+(r?'Edit':'Add')+' Approved Supplier Rate</h2><button id="asr-form-x" type="button" class="bsm-icon-btn" aria-label="Close">×</button></div>'+modeChoice+'<div id="asr-entry-head" class="bsm-form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div><div class="bsm-lines"><div class="bsm-lines-head"><h3 id="asr-child-title">Supplier Rates</h3><button id="asr-add-row" type="button" class="bsm-btn">+ Add Supplier</button></div><div class="bsm-table-wrap"><table class="bsm-table"><thead id="asr-entry-columns"></thead><tbody id="asr-supplier-rows"></tbody></table></div></div><div id="asr-form-error" role="alert" style="color:#b91c1c;padding:0 16px 8px" hidden></div><div class="bsm-form-actions"><button id="asr-form-cancel" class="bsm-btn bsm-btn-warning" type="button">Cancel</button><button class="bsm-btn bsm-btn-primary" type="submit">Save Rates</button></div></form>');
+  const $dialog=$(dialog).html('<form id="asr-form" class="bsm-modal-panel" novalidate><div class="bsm-modal-head"><h2 id="asr-form-title">'+(r?'Edit':'Add')+' Approved Supplier Rate</h2><button id="asr-form-x" type="button" class="bsm-icon-btn" aria-label="Close">×</button></div>'+modeChoice+(repair?'<div class="bsm-note" style="padding:12px 16px 0">'+esc(asrSupplierLabel(r))+': select the correct active supplier to replace the missing link.</div>':'')+'<div id="asr-entry-head" class="bsm-form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div><div class="bsm-lines"><div class="bsm-lines-head"><h3 id="asr-child-title">Supplier Rates</h3><button id="asr-add-row" type="button" class="bsm-btn">+ Add Supplier</button></div><div class="bsm-table-wrap"><table class="bsm-table"><thead id="asr-entry-columns"></thead><tbody id="asr-supplier-rows"></tbody></table></div></div><div id="asr-form-error" role="alert" style="color:#b91c1c;padding:0 16px 8px" hidden></div><div class="bsm-form-actions"><button id="asr-form-cancel" class="bsm-btn bsm-btn-warning" type="button">Cancel</button><button class="bsm-btn bsm-btn-primary" type="submit">Save Rates</button></div></form>');
   const $form=$dialog.find('#asr-form'),$close=$dialog.find('#asr-form-x,#asr-form-cancel'),$save=$form.find('[type=submit]'),$error=$dialog.find('#asr-form-error');
   const $rows=$dialog.find('#asr-supplier-rows'),$add=$dialog.find('#asr-add-row');
   let busy=false;
@@ -5228,7 +5230,7 @@ function asrOpenForm(r=null){
     const supplierMode=mode==='supplier';
     const childLabel=supplierMode?'Material':'Supplier';
     if($rows.children().length>=1000){$error.text('Maximum 1,000 rate rows per save.').prop('hidden',false);return;}
-    const row=$('<tr><td class="asr-row-no"></td><td><select class="asr-row-child '+(supplierMode?'asr-row-item':'asr-row-vendor')+'" aria-label="'+childLabel+'" required '+(record?'disabled':'')+'>'+asrOptions(supplierMode?'items':'vendors',supplierMode?record?.item_id:record?.vendor_id)+'</select></td>'+(supplierMode?'<td><input class="asr-row-unit" aria-label="Unit" readonly value="'+esc(asrMaterialUnit(record?.item_id))+'"></td>':'')+'<td><input class="asr-row-rate num" aria-label="Approved Rate" type="number" min="0" step="0.01" required value="'+(record?Number(record.rate):'')+'"></td><td><select class="asr-row-status" aria-label="Status"><option value="active">Active</option><option value="inactive" '+(record?.status==='inactive'?'selected':'')+'>Inactive</option></select></td><td class="bsm-actions">'+(record?'—':'<button type="button" class="bsm-icon-btn bsm-action-delete asr-remove-row" title="Remove row" aria-label="Remove row">×</button>')+'</td></tr>');
+    const row=$('<tr><td class="asr-row-no"></td><td><select class="asr-row-child '+(supplierMode?'asr-row-item':'asr-row-vendor')+'" aria-label="'+childLabel+'" required '+(record&&!repair?'disabled':'')+'>'+asrOptions(supplierMode?'items':'vendors',supplierMode?record?.item_id:(repair?'':record?.vendor_id))+'</select></td>'+(supplierMode?'<td><input class="asr-row-unit" aria-label="Unit" readonly value="'+esc(asrMaterialUnit(record?.item_id))+'"></td>':'')+'<td><input class="asr-row-rate num" aria-label="Approved Rate" type="number" min="0" step="0.01" required value="'+(record?Number(record.rate):'')+'"></td><td><select class="asr-row-status" aria-label="Status"><option value="active">Active</option><option value="inactive" '+(record?.status==='inactive'?'selected':'')+'>Inactive</option></select></td><td class="bsm-actions">'+(record?'—':'<button type="button" class="bsm-icon-btn bsm-action-delete asr-remove-row" title="Remove row" aria-label="Remove row">×</button>')+'</td></tr>');
     row.data('record',record);$rows.append(row);bsmEnhanceSearchableSelects(row);renumber();
   }
   function renderMode(){
@@ -5263,17 +5265,18 @@ function asrOpenForm(r=null){
     const supplierMode=mode==='supplier',parentId=supplierMode?$dialog.find('#asr-vendor').val():(r?.item_id||$dialog.find('#asr-item').val()),items=[],seen=new Set();let issue='';
     if(!parentId){$error.text('Select '+(supplierMode?'Supplier':'Material')+'.').prop('hidden',false);return;}
     $rows.children('tr').each(function(i){
-      if(issue)return;const $row=$(this),record=$row.data('record'),childId=record?.vendor_id||$row.find('.asr-row-child').val(),rate=$row.find('.asr-row-rate').val(),status=$row.find('.asr-row-status').val();
+      if(issue)return;const $row=$(this),record=$row.data('record'),childId=(!repair&&record?.vendor_id)||$row.find('.asr-row-child').val(),rate=$row.find('.asr-row-rate').val(),status=$row.find('.asr-row-status').val();
       const childLabel=supplierMode?'Material':'Supplier',item_id=supplierMode?childId:parentId,vendor_id=supplierMode?parentId:childId;
       if(!childId||rate===''){issue='Row '+(i+1)+': Select '+childLabel+' and enter Approved Rate.';return;}
       if(seen.has(String(childId))){issue='Row '+(i+1)+': '+childLabel+' is already selected.';return;}
       seen.add(String(childId));
-      if(!record&&(App.asrRows||[]).some(x=>String(x.item_id)===String(item_id)&&String(x.vendor_id)===String(vendor_id))){issue='Row '+(i+1)+': An approved rate already exists for this material and supplier. Use Edit Rate to revise it.';return;}
+      if((!record||repair)&&(App.asrRows||[]).some(x=>String(x.item_id)===String(item_id)&&String(x.vendor_id)===String(vendor_id))){issue='Row '+(i+1)+': An approved rate already exists for this material and supplier. Use Edit Rate to revise it.';return;}
       items.push({item_id,vendor_id,rate,status,expected_id:record?.id||0});
     });
     if(issue||!items.length){$error.text(issue||'Add at least one rate.').prop('hidden',false);return;}
+    if(repair&&!confirm('Replace the missing supplier link with '+$rows.find('.asr-row-child option:selected').text()+'? The original rate history will be retained.'))return;
     busy=true;$save.add($close).add($add).add($dialog.find('input[name="asr-entry-mode"]')).prop('disabled',true);
-    try{const data=await asrCall('save',{entry_mode:mode,rows:JSON.stringify(items)});busy=false;closeRateForm();showToast(data.message);await loadApprovedSupplierRates();}
+    try{const data=await asrCall(repair?'repair':'save',repair?{old_vendor_id:r.vendor_id,rows:JSON.stringify(items)}:{entry_mode:mode,rows:JSON.stringify(items)});busy=false;closeRateForm();showToast(data.message);await loadApprovedSupplierRates();}
     catch(e){$error.text(e.message).prop('hidden',false);}
     finally{busy=false;$save.add($close).add($add).add($dialog.find('input[name="asr-entry-mode"]')).prop('disabled',false);}
   });
@@ -5320,7 +5323,7 @@ $(document).on('click','#item-rate-add',function(){addItemSupplierRateRow($('#it
 })
 .on('click','.item-rate-history',async function(){
   const r=$(this).closest('tr').data('record');if(!r)return;const $button=$(this).prop('disabled',true);
-  try{const data=await asrCall('history',{item_id:r.item_id,vendor_id:r.vendor_id,item_master:1});if(this.isConnected&&$('#bsm-modal').is(':visible'))asrOpenHistory(r,data.rows||[]);}catch(e){showToast(e.message,true);}finally{$button.prop('disabled',false);}
+  try{const data=await asrCall('history',{item_id:r.item_id,vendor_id:r.vendor_id,item_master:1});if(this.isConnected&&$('#bsm-modal').is(':visible'))asrOpenHistory(r,data.rows||[],data.repairs||[]);}catch(e){showToast(e.message,true);}finally{$button.prop('disabled',false);}
 });
 
 function asrMaterialUnit(itemId){const item=(App.options.items||[]).find(x=>String(x.id)===String(itemId));return labelFor('units',item?.unit_id)||'';}
@@ -5335,11 +5338,11 @@ $(document).on('input','#asr-search',drawApprovedSupplierRates).on('change','#as
   try{
     const response=await $.ajax({url:BSM.ajax,method:'POST',timeout:15000,data:{action:'bsm_approved_supplier_rates',nonce:BSM.nonce,op:'history',item_id:r.item_id,vendor_id:r.vendor_id}});
     if(!response.success)throw Error(response.data?.message||'Unable to load rate history.');
-    if(App.current==='approved_supplier_rates'&&this.isConnected)asrOpenHistory(r,response.data?.rows||[]);
+    if(App.current==='approved_supplier_rates'&&this.isConnected)asrOpenHistory(r,response.data?.rows||[],response.data?.repairs||[]);
   }catch(e){showToast(e.responseJSON?.data?.message||e.message||'Unable to load rate history. Please try again.',true);}
   finally{App.asrHistoryPending=false;$button.prop('disabled',false).removeAttr('aria-busy');}
 });
-function asrOpenHistory(r,rows){
+function asrOpenHistory(r,rows,repairs=[]){
   const old=document.getElementById('asr-history-dialog');if(old){old.querySelector('button')?.focus();return;}
   const previousFocus=document.activeElement,dialog=document.createElement('div');
   dialog.id='asr-history-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','asr-history-title');
@@ -5349,7 +5352,8 @@ function asrOpenHistory(r,rows){
   $dialog.on('keydown',function(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const $focus=$dialog.find('button:visible:enabled');if(e.shiftKey&&document.activeElement===$focus[0]){e.preventDefault();$focus.last().focus();}else if(!e.shiftKey&&document.activeElement===$focus.last()[0]){e.preventDefault();$focus.first().focus();}}});
 
   const statusLabel=value=>String(value||'').replace(/^./,c=>c.toUpperCase());
-    $dialog.find('#asr-history-content').html('<div class="bsm-table-wrap"><table><thead><tr><th class="num">Previous Rate</th><th class="num">Revised Rate</th><th>Unit</th><th>Effective Date</th><th>Status</th><th>Updated By</th><th>Updated Date &amp; Time</th></tr></thead><tbody>'+(rows.length?rows.map((x,i)=>'<tr><td class="num">'+(rows[i+1]?moneyFmt(rows[i+1].rate):'—')+'</td><td class="num">'+moneyFmt(x.rate)+'</td><td>'+esc(x.unit_name||'—')+'</td><td>'+dateFmt(x.effective_date)+'</td><td>'+esc(statusLabel(x.status))+'</td><td>'+esc(x.updated_by_name||'—')+'</td><td>'+dateFmt(x.updated_at)+' '+esc(String(x.updated_at||'').slice(11))+'</td></tr>').join(''):'<tr><td colspan="7" class="bsm-empty">No rate history found.</td></tr>')+'</tbody></table></div>');
+  const historyTable=rows=>'<div class="bsm-table-wrap"><table><thead><tr><th class="num">Previous Rate</th><th class="num">Revised Rate</th><th>Unit</th><th>Effective Date</th><th>Status</th><th>Updated By</th><th>Updated Date &amp; Time</th></tr></thead><tbody>'+(rows.length?rows.map((x,i)=>'<tr><td class="num">'+(rows[i+1]?moneyFmt(rows[i+1].rate):'—')+'</td><td class="num">'+moneyFmt(x.rate)+'</td><td>'+esc(x.unit_name||'—')+'</td><td>'+dateFmt(x.effective_date)+'</td><td>'+esc(statusLabel(x.status))+'</td><td>'+esc(x.updated_by_name||'—')+'</td><td>'+dateFmt(x.updated_at)+' '+esc(String(x.updated_at||'').slice(11))+'</td></tr>').join(''):'<tr><td colspan="7" class="bsm-empty">No rate history found.</td></tr>')+'</tbody></table></div>';
+  $dialog.find('#asr-history-content').html(historyTable(rows)+repairs.map(repair=>'<div class="bsm-lines-head" style="padding:12px 16px"><h3>Original Rate History – Missing Supplier #'+esc(repair.vendor_id)+'</h3></div>'+historyTable(repair.rows||[])).join(''));
   (document.querySelector('.bsm-app')||document.body).appendChild(dialog);$dialog.find('.asr-history-close').first().focus();
 }
 function asrDownload(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}

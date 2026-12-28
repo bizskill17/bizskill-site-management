@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.189
+ * Version: 0.0.190
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.189';
+    const VERSION = '0.0.190';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -1583,6 +1583,7 @@ final class BSM_Site_Management {
             status VARCHAR(20) NOT NULL DEFAULT 'active',
             updated_by BIGINT UNSIGNED NOT NULL,
             updated_at DATETIME NOT NULL,
+            relinked_from_id BIGINT UNSIGNED NULL DEFAULT NULL,
             PRIMARY KEY  (id),
             KEY pair_date (item_id,vendor_id,effective_date,id),
             KEY vendor_id (vendor_id)
