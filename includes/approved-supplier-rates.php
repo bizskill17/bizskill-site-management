@@ -56,10 +56,52 @@ trait BSM_Approved_Supplier_Rates {
         $data['updated_by']=get_current_user_id();$data['updated_at']=current_time('mysql');
         if($wpdb->insert($this->prefix.'approved_supplier_rates',$data)===false) throw new Exception('Unable to save the approved rate.');
     }
+
+    /** Save item details and rate revisions together, using the shared rate lock. */
+    private function supplier_rate_save_item($id,$row,$changes) {
+        global $wpdb;$table=$this->prefix.'items';
+        $this->deny_employee_settings('items');
+        $lock=$this->ops_lock('approved_supplier_rates');
+        try {
+            $this->sp_write($wpdb->query('START TRANSACTION'));
+            if($id){
+                if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE id=%d FOR UPDATE",$id)))throw new Exception('Item not found.');
+                $this->sp_write($wpdb->update($table,$row,['id'=>$id]));
+            }else{
+                $this->sp_write($wpdb->insert($table,$row));$id=(int)$wpdb->insert_id;
+                if(!$id)throw new Exception('Unable to save item.');
+            }
+            $seen=[];
+            foreach($changes as $input){
+                if(!is_array($input))throw new Exception('Invalid supplier rate.');
+                $vendor=(int)($input['vendor_id']??0);
+                if(!$vendor||isset($seen[$vendor]))throw new Exception('Select each supplier only once.');
+                $seen[$vendor]=true;
+                if(!empty($input['delete'])){
+                    if(!$this->nt_admin())throw new Exception('Only administrators can delete rates.');
+                    $old=$this->supplier_rate_current($id,$vendor);
+                    if(!$old||$old['status']==='deleted'||(int)$old['id']!==(int)($input['expected_id']??0))throw new Exception('Rate changed. Reopen the item and retry.');
+                    $data=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));
+                    $data['effective_date']=current_time('Y-m-d');$data['status']='deleted';$this->supplier_rate_append($data);
+                }else{
+                    $input['item_id']=$id;$input['vendor_id']=$vendor;
+                    $validated=$this->supplier_rate_validate($input);
+                    if((int)($input['expected_id']??0)!==$validated['expected_id'])throw new Exception('Rate already exists or has changed. Reopen the item and retry.');
+                    $this->supplier_rate_append($validated['data']);
+                }
+            }
+            $this->sync_ledgers('items',$id);$this->sync_item_opening_stock($id);
+            $this->sp_write($wpdb->query('COMMIT'));
+            return $id;
+        }catch(Throwable $e){$wpdb->query('ROLLBACK');throw $e;}
+        finally{$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
+    }
+
     public function ajax_approved_supplier_rates() {
         $this->verify_ajax();
         $op=sanitize_key($_POST['op']??'list');
-        $this->sp_access($op==='lookup'?['approved_supplier_rates','purchase_order_form','pending_po_items']:['approved_supplier_rates']);
+        if($op==='history'&&!empty($_POST['item_master']))$this->deny_employee_settings('items');
+        else $this->sp_access($op==='lookup'?['approved_supplier_rates','purchase_order_form','pending_po_items']:['approved_supplier_rates']);
         global $wpdb;$p=$this->prefix;
         try {
             if($op==='list') {

@@ -3272,6 +3272,10 @@ final class BSM_Site_Management {
         $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}{$m['table']} WHERE id=%d",$id),ARRAY_A);
         if(!$row) wp_send_json_error(['message'=>'Record not found']);
         if(array_key_exists('site_id',$row)) $this->enforce_employee_site_value((int)$row['site_id']);
+        if($key==='items'){
+            try{$row['_supplier_rates']=array_values(array_filter($this->supplier_rate_rows(null,[$id]),static fn($r)=>$r['status']!=='deleted'));}
+            catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+        }
         if($key==='labour_contractors'){
             $row['_employees']=$this->ops_admin()?$wpdb->get_results($wpdb->prepare("SELECT * FROM {$this->prefix}contractor_employees WHERE contractor_id=%d AND status='active' ORDER BY id",$id),ARRAY_A):[];
             $row['_inactive_employees']=$this->ops_admin()?$wpdb->get_results($wpdb->prepare("SELECT id,employee_name,mobile,status FROM {$this->prefix}contractor_employees WHERE contractor_id=%d AND status<>'active' ORDER BY employee_name,id",$id),ARRAY_A):[];
@@ -4044,6 +4048,15 @@ final class BSM_Site_Management {
             }
         }
         $row=$this->sanitize_row($m['table'],$data);
+        if($key==='items' && array_key_exists('_supplier_rates',$data)){
+            $changes=$data['_supplier_rates'];
+            if(!is_array($changes)||count($changes)>1000)wp_send_json_error(['message'=>'Invalid supplier rates.']);
+            if($changes){
+                try{$id=$this->supplier_rate_save_item($id,$row,$changes);wp_send_json_success(['id'=>$id,'message'=>'Item and supplier rates saved successfully']);}
+                catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+                return;
+            }
+        }
         if($key==='labour_contractors' && $contractor_employees_input!==null){
             try{$id=$this->ops_save_contractor_employees($id,$row,$contractor_employees_input);}catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
         }elseif($id){ $ok=$wpdb->update($table,$row,['id'=>$id]); if($ok===false) wp_send_json_error(['message'=>$wpdb->last_error]); }

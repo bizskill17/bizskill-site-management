@@ -2012,6 +2012,11 @@ async function openForm(key,id=0,{showModal=true}={}){
     renderItems(cfg,attendanceRows);
     refreshLabourAttendanceRows();
   } else if(cfg.items) renderItems(cfg,row._items||[]); else $('#bsm-line-items').empty();
+  if(key==='items'){
+    await ensureOptions(['vendors'],true);
+    if($('#bsm-form').data('module')!=='items'||String(App.editId)!==String(id))return;
+    renderItemSupplierRates(row._supplier_rates||[]);
+  }
   if(key==='labour_contractors')renderContractorEmployeeTable(row._employees||[],row._inactive_employees||[],id);
   if(['quotations','tax_invoices'].includes(key)) setTimeout(()=>prepareSalesForm(key,row),0);
   if(key==='material_inwards'){
@@ -2854,6 +2859,9 @@ async function refreshAllConsumptionAvailability(){
 async function saveForm(){
   if(!validateMobileFields($('#bsm-form'))) return;
   const key=$('#bsm-form').data('module'),cfg=App.configs[key], data={id:App.editId}; $('#bsm-form-fields').find('input,select,textarea').each(function(){if(!this.name)return;data[this.name]=isDateFieldName(this.name)?dateSql($(this).val()):$(this).val();}); if(key==='material_inwards'){const $bottomRemarks=$('#bsm-line-items .bsm-inward-bottom-remarks textarea[name="remarks"]');if($bottomRemarks.length)data.remarks=$bottomRemarks.val();} if(!App.editId&&masterModules.includes(key))data.status='active'; if(!App.editId&&key==='material_requisitions')data.status='pending_approval'; if(key==='site_consumptions')data.status='approved';
+  if(key==='items'&&$('#item-rate-rows').length){
+    try{data._supplier_rates=collectItemSupplierRates();}catch(e){showToast(e.message,true);return;}
+  }
   if(key==='labour_contractors'){
     data._employees=$('#bsm-contractor-employee-rows tr').map(function(){const employee={id:Number($(this).data('employee-id')||0)};$(this).find('[data-employee-field]').each(function(){employee[$(this).data('employee-field')]=$(this).val();});return employee;}).get();
   }
@@ -5265,6 +5273,47 @@ function asrOpenForm(r=null){
   (document.querySelector('.bsm-app')||document.body).appendChild(dialog);
   renderMode();$dialog.find('#asr-form-x').focus();
 }
+
+function renderItemSupplierRates(records){
+  const $area=$('#bsm-line-items').html('<div class="bsm-lines"><div class="bsm-lines-head"><h3>Approved Supplier Rates</h3><button type="button" id="item-rate-add" class="bsm-btn">+ Add Supplier</button></div><div class="bsm-table-wrap"><table><thead><tr><th>Sl.</th><th style="width:48%">Supplier *</th><th class="num">Approved Rate (₹) *</th><th>Status</th><th>Action</th></tr></thead><tbody id="item-rate-rows"></tbody></table></div></div>');
+  $area.data('item-rate-deletions',[]);
+  const $rows=$area.find('#item-rate-rows');
+  records.forEach(r=>addItemSupplierRateRow($rows,r));
+  renumberItemSupplierRates();
+}
+function renumberItemSupplierRates(){
+  $('#item-rate-rows tr').each(function(i){$(this).find('.item-rate-no').text(i+1);});
+}
+function addItemSupplierRateRow($rows,r=null){
+  if($rows.children().length>=1000){showToast('Maximum 1,000 approved rates per item.',true);return;}
+  let options=asrOptions('vendors',r?.vendor_id);
+  if(r&&!(App.options.vendors||[]).some(v=>String(v.id)===String(r.vendor_id)))options+='<option value="'+Number(r.vendor_id)+'" selected>'+esc(r.vendor_name||'Supplier #'+r.vendor_id)+'</option>';
+  const $row=$('<tr><td class="item-rate-no"></td><td><select class="item-rate-vendor" aria-label="Supplier" '+(r?'disabled':'')+'>'+options+'</select></td><td><input type="number" min="0" step="0.01" class="item-rate-value num" aria-label="Approved Rate" value="'+(r?Number(r.rate):'')+'"></td><td><select class="item-rate-status" aria-label="Status"><option value="active">Active</option><option value="inactive" '+(r?.status==='inactive'?'selected':'')+'>Inactive</option></select></td><td class="bsm-actions">'+(r?'<button type="button" class="item-rate-history" title="Rate History" aria-label="Rate History" style="display:inline-flex;align-items:center;vertical-align:middle"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></button>':'')+'<button type="button" class="item-rate-remove bsm-action-delete" title="Remove rate" aria-label="Remove rate"><img src="'+esc(BSM.deleteIcon)+'" class="bsm-delete-icon" alt=""></button></td></tr>');
+  $row.data('record',r);$rows.append($row);bsmEnhanceSearchableSelects($row);renumberItemSupplierRates();
+}
+function collectItemSupplierRates(){
+  const rows=[],seen=new Set(),deletions=$('#bsm-line-items').data('item-rate-deletions')||[];
+  $('#item-rate-rows tr').each(function(i){
+    const $row=$(this),old=$row.data('record'),vendor_id=String(old?.vendor_id||$row.find('.item-rate-vendor').val()||''),rate=String($row.find('.item-rate-value').val()||''),status=$row.find('.item-rate-status').val();
+    if(!old&&!vendor_id&&!rate)return;
+    if(!vendor_id||!/^\d{1,14}(\.\d{1,2})?$/.test(rate))throw Error('Supplier rate row '+(i+1)+': select a supplier and enter a valid non-negative rate.');
+    if(seen.has(vendor_id)||deletions.some(d=>String(d.vendor_id)===vendor_id))throw Error('A supplier can only appear once. Cancel and reopen to revise a removed supplier.');
+    seen.add(vendor_id);
+    if(!old||Number(rate)!==Number(old.rate)||status!==old.status)rows.push({vendor_id,rate,status,expected_id:old?.id||0});
+  });
+  return rows.concat(deletions);
+}
+$(document).on('click','#item-rate-add',function(){addItemSupplierRateRow($('#item-rate-rows'));})
+.on('click','.item-rate-remove',function(){
+  const $row=$(this).closest('tr'),old=$row.data('record');
+  if(old){if(!confirm('Remove this supplier rate when you save the item?'))return;const $area=$('#bsm-line-items'),deletions=$area.data('item-rate-deletions')||[];deletions.push({vendor_id:old.vendor_id,expected_id:old.id,delete:true});$area.data('item-rate-deletions',deletions);}
+  $row.remove();renumberItemSupplierRates();
+})
+.on('click','.item-rate-history',async function(){
+  const r=$(this).closest('tr').data('record');if(!r)return;const $button=$(this).prop('disabled',true);
+  try{const data=await asrCall('history',{item_id:r.item_id,vendor_id:r.vendor_id,item_master:1});if(this.isConnected&&$('#bsm-modal').is(':visible'))asrOpenHistory(r,data.rows||[]);}catch(e){showToast(e.message,true);}finally{$button.prop('disabled',false);}
+});
+
 function asrMaterialUnit(itemId){const item=(App.options.items||[]).find(x=>String(x.id)===String(itemId));return labelFor('units',item?.unit_id)||'';}
 $(document).on('input','#asr-search',drawApprovedSupplierRates).on('change','#asr-filter-item,#asr-filter-vendor,#asr-filter-status,#asr-group',drawApprovedSupplierRates)
 .on('click','#asr-clear',function(){$('#asr-search,#asr-filter-item,#asr-filter-vendor,#asr-filter-status').val('');$('#asr-group').val('item');$('#asr-filter-item,#asr-filter-vendor,#asr-filter-status,#asr-group').each(function(){bsmRefreshSearchableSelect(this);});drawApprovedSupplierRates();})
