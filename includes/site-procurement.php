@@ -57,7 +57,7 @@ trait BSM_Site_Procurement {
     private function sp_requirements($site,$req=0,$exclude=0) {
         global $wpdb;$p=$this->prefix;if($site)$this->sp_site($site);
         $where=$site?$wpdb->prepare('r.site_id=%d',$site):'r.site_id>0'.$this->sp_scope('r');if($req)$where.=$wpdb->prepare(' AND r.id=%d',$req);
-        $raw=$wpdb->get_results("SELECT ri.*,ri.id requisition_item_id,r.requisition_no,r.requisition_date,r.required_date,r.site_id,s.site_name,i.item_name,u.unit_name
+        $raw=$wpdb->get_results("SELECT ri.*,ri.id requisition_item_id,r.requisition_no,r.requisition_date,r.required_date,r.site_id,s.site_name,i.item_name,i.gst_rate AS item_gst_rate,u.unit_name
             FROM {$p}material_requisition_items ri JOIN {$p}material_requisitions r ON r.id=ri.requisition_id JOIN {$p}sites s ON s.id=r.site_id LEFT JOIN {$p}items i ON i.id=ri.item_id LEFT JOIN {$p}units u ON u.id=ri.unit_id
             WHERE $where AND r.status IN ('approved','partially_dispatched','partially dispatched','fully_dispatched','fully dispatched') AND ri.approved_qty>0 ORDER BY r.required_date,r.id,ri.id",ARRAY_A);
         if($raw===null)throw new Exception('Unable to load approved requisitions.');
@@ -90,9 +90,26 @@ trait BSM_Site_Procurement {
         return $notes;
     }
 
+    private function sp_po_line_amounts($qty,$rate,$gstRate) {
+        $basic=round((float)$qty*(float)$rate,2,PHP_ROUND_HALF_UP);
+        $gstRate=is_numeric($gstRate)&&is_finite((float)$gstRate)&&(float)$gstRate>=0?round((float)$gstRate,2,PHP_ROUND_HALF_UP):null;
+        $gst=$gstRate===null?null:round($basic*$gstRate/100,2,PHP_ROUND_HALF_UP);
+        return ['gst_rate_snapshot'=>$gstRate,'basic_amount'=>$basic,'gst_amount'=>$gst,'total_amount'=>$gst===null?null:round($basic+$gst,2,PHP_ROUND_HALF_UP)];
+    }
+    private function sp_po_item_financials($row) {
+        $legacy=!isset($row['gst_rate_snapshot']);
+        $amounts=$this->sp_po_line_amounts($row['po_qty'],$row['rate'],$legacy?($row['item_gst_rate']??null):$row['gst_rate_snapshot']);
+        // Read stored amounts for new POs. Legacy POs use the same current-master
+        // fallback as the previous PDF; no historical rows are written.
+        if(!$legacy){
+            foreach(['basic_amount','gst_amount','total_amount'] as $key)if(isset($row[$key]))$amounts[$key]=(float)$row[$key];
+        }
+        return ['gst_rate'=>$amounts['gst_rate_snapshot'],'basic_amount'=>$amounts['basic_amount'],'gst_amount'=>$amounts['gst_amount'],'total_amount'=>$amounts['total_amount'],'gst_legacy'=>$legacy];
+    }
     private function sp_po_create($d,$input) {
         global $wpdb;$p=$this->prefix;$site=(int)($d['site_id']??0);$req=(int)($d['requisition_id']??0);$this->sp_site($site);
         if(!$req)throw new Exception('Select an approved Requisition.');
+        if(!$this->ensure_po_gst_columns())throw new Exception('PO GST storage is unavailable. Please retry.');
         $date=$this->sp_date($d['po_date']??current_time('Y-m-d'));$required=$this->sp_date($d['required_date']??'',true);
         $lock=$this->ops_lock('site_procurement');
         try{$this->sp_write($wpdb->query('START TRANSACTION'));
@@ -121,12 +138,15 @@ trait BSM_Site_Procurement {
                 }
                 if(count($quotes)<1||count($quotes)>3||$chosen===null)throw new Exception('Choose a supplier from one to three complete quotations.');
                 $reason=sanitize_text_field($it['selection_reason']??'');if($chosen>min(array_column($quotes,'rate'))&&$reason==='')throw new Exception('Enter a reason for choosing a higher rate.');
-                $groups[$vendor][]=['requisition_item_id'=>$ri,'item_id'=>(int)$x['item_id'],'unit_id'=>(int)$x['unit_id'],'po_qty'=>$qty,'rate'=>$chosen,'selected_rate'=>$chosen,'quotations'=>$quotes,'selection_reason'=>$reason];
+                $tax=$this->sp_po_line_amounts($qty,$chosen,$x['item_gst_rate']??null);
+                if($tax['gst_rate_snapshot']===null)throw new Exception('Set the GST rate in Item Master for '.$x['item_name'].'.');
+                if(array_key_exists('gst_rate',$it)&&(!is_numeric($it['gst_rate'])||abs((float)$it['gst_rate']-$tax['gst_rate_snapshot'])>0.0001))throw new Exception('GST rate changed for '.$x['item_name'].'. Reload the PO Form and review before saving.');
+                $groups[$vendor][]=array_merge(['requisition_item_id'=>$ri,'item_id'=>(int)$x['item_id'],'unit_id'=>(int)$x['unit_id'],'po_qty'=>$qty,'rate'=>$chosen,'selected_rate'=>$chosen,'quotations'=>$quotes,'selection_reason'=>$reason],$tax);
             }
             if(!$groups)throw new Exception('Enter PO Qty and choose a Supplier for at least one pending item.');$created=[];
             foreach($groups as $vendor=>$items){$now=current_time('mysql');$no=$this->next_no('purchase_orders','PO');
-                $this->sp_write($wpdb->insert($p.'purchase_orders',['po_no'=>$no,'po_date'=>$date,'vendor_id'=>$vendor,'site_id'=>$site,'requisition_id'=>$req,'site_flow'=>1,'warehouse_id'=>0,'required_date'=>$required?:($rows[0]['required_date']??null),'remarks'=>wp_json_encode(['supplier_quotations'=>$items,'supplier_notes'=>$notes,'submission_key'=>$key,'submission_hash'=>$fingerprint]),'status'=>'pending_approval','created_by'=>$this->plugin_user_id(),'created_at'=>$now,'updated_at'=>$now]));$id=(int)$wpdb->insert_id;
-                foreach($items as $it){$this->sp_write($wpdb->insert($p.'purchase_order_items',['purchase_order_id'=>$id,'requisition_item_id'=>$it['requisition_item_id'],'item_id'=>$it['item_id'],'unit_id'=>$it['unit_id'],'po_qty'=>$it['po_qty'],'rate'=>$it['rate'],'created_at'=>$now]));$poi=(int)$wpdb->insert_id;
+                $this->sp_write($wpdb->insert($p.'purchase_orders',['po_no'=>$no,'po_date'=>$date,'vendor_id'=>$vendor,'site_id'=>$site,'requisition_id'=>$req,'site_flow'=>1,'warehouse_id'=>0,'required_date'=>$required?:($rows[0]['required_date']??null),'remarks'=>wp_json_encode(['supplier_quotations'=>array_map(static fn($it)=>array_diff_key($it,array_flip(['gst_rate_snapshot','basic_amount','gst_amount','total_amount'])),$items),'supplier_notes'=>$notes,'submission_key'=>$key,'submission_hash'=>$fingerprint]),'status'=>'pending_approval','created_by'=>$this->plugin_user_id(),'created_at'=>$now,'updated_at'=>$now]));$id=(int)$wpdb->insert_id;
+                foreach($items as $it){$this->sp_write($wpdb->insert($p.'purchase_order_items',['purchase_order_id'=>$id,'requisition_item_id'=>$it['requisition_item_id'],'item_id'=>$it['item_id'],'unit_id'=>$it['unit_id'],'po_qty'=>$it['po_qty'],'rate'=>$it['rate'],'gst_rate_snapshot'=>$it['gst_rate_snapshot'],'basic_amount'=>$it['basic_amount'],'gst_amount'=>$it['gst_amount'],'total_amount'=>$it['total_amount'],'created_at'=>$now]));$poi=(int)$wpdb->insert_id;
                     $this->sp_write($wpdb->insert($p.'purchase_order_item_allocations',['purchase_order_item_id'=>$poi,'requisition_item_id'=>$it['requisition_item_id'],'allocated_qty'=>$it['po_qty'],'created_at'=>$now]));}
                 $this->procurement_record_change('po', $id, [], 'Created');
                 $created[]=['id'=>$id,'po_no'=>$no];}
@@ -146,10 +166,10 @@ trait BSM_Site_Procurement {
     public function ajax_purchase_order_get() {
         $this->sp_access(['purchase_order_master','pending_po_approval','purchase_order_items_master','purchase_order_pending_receipt','purchase_form']);
         $this->verify_ajax();$this->site_procurement_upgrade();global $wpdb;$p=$this->prefix;
-        try{$h=$this->sp_po_head((int)($_POST['id']??0));$items=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.item_name,u.unit_name FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE purchase_order_id=%d ORDER BY poi.id",$h['id']),ARRAY_A)?:[];
+        try{$h=$this->sp_po_head((int)($_POST['id']??0));$items=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.item_name,i.gst_rate AS item_gst_rate,u.unit_name FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE purchase_order_id=%d ORDER BY poi.id",$h['id']),ARRAY_A)?:[];
             $metadata=json_decode($h['remarks']??'',true);
             $h['notes']=is_array($metadata)?($metadata['supplier_notes']??''):'';
-            $h['received_qty']=0;foreach($items as &$it){$it['received_qty']=$this->po_item_received_qty($it['id']);$it['pending_qty']=max(0,round($it['po_qty']-$it['received_qty'],2));$h['received_qty']+=$it['received_qty'];}unset($it);wp_send_json_success(['head'=>$h,'items'=>$items]);
+            $h['received_qty']=0;foreach($items as &$it){$it=array_merge($it,$this->sp_po_item_financials($it));$it['received_qty']=$this->po_item_received_qty($it['id']);$it['pending_qty']=max(0,round($it['po_qty']-$it['received_qty'],2));$h['received_qty']+=$it['received_qty'];}unset($it);wp_send_json_success(['head'=>$h,'items'=>$items]);
         }catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
     }
 
@@ -474,7 +494,7 @@ trait BSM_Site_Procurement {
                 }
             }
             unset($x['supplier_mobile'], $x['supplier_email']);
-            $x['approved_date']=$this->requisition_approved_date($x['approved_at']??'');$x['created_time_ist']='';if(!empty($x['created_at'])&&substr($x['created_at'],0,4)!=='0000'){try{$stamp=new DateTimeImmutable($x['created_at'],wp_timezone());$x['created_time_ist']=$stamp->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('H:i');}catch(Exception $e){}}$x['approved_by_name']=$this->nt_name($x['approved_by']??0,true);$x['po_qty']=0;$x['received_qty']=0;$x['total_amount']=0;$its=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$p}purchase_order_items WHERE purchase_order_id=%d",$x['id']),ARRAY_A)?:[];$x['item_count']=count($its);foreach($its as $it){$x['po_qty']+=$it['po_qty'];$x['received_qty']+=$this->po_item_received_qty($it['id']);$x['total_amount']+=$it['po_qty']*$it['rate'];}$x['pending_qty']=max(0,round($x['po_qty']-$x['received_qty'],2));}unset($x);$this->procurement_latest_changes($rows,'po');wp_send_json_success(['rows'=>$rows]);
+            $x['approved_date']=$this->requisition_approved_date($x['approved_at']??'');$x['created_time_ist']='';if(!empty($x['created_at'])&&substr($x['created_at'],0,4)!=='0000'){try{$stamp=new DateTimeImmutable($x['created_at'],wp_timezone());$x['created_time_ist']=$stamp->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('H:i');}catch(Exception $e){}}$x['approved_by_name']=$this->nt_name($x['approved_by']??0,true);$x['po_qty']=0;$x['received_qty']=0;$x['basic_amount']=0;$x['gst_amount']=0;$x['total_amount']=0;$x['gst_legacy']=false;$missingGst=false;$its=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.gst_rate AS item_gst_rate FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id WHERE poi.purchase_order_id=%d",$x['id']),ARRAY_A)?:[];$x['item_count']=count($its);foreach($its as $it){$x['po_qty']+=$it['po_qty'];$x['received_qty']+=$this->po_item_received_qty($it['id']);$tax=$this->sp_po_item_financials($it);$x['basic_amount']+=$tax['basic_amount'];$x['gst_legacy']=$x['gst_legacy']||$tax['gst_legacy'];if($tax['gst_amount']===null)$missingGst=true;else{$x['gst_amount']+=$tax['gst_amount'];$x['total_amount']+=$tax['total_amount'];}}$x['basic_amount']=round($x['basic_amount'],2);$x['gst_amount']=$missingGst?null:round($x['gst_amount'],2);$x['total_amount']=$missingGst?null:round($x['total_amount'],2);$x['pending_qty']=max(0,round($x['po_qty']-$x['received_qty'],2));}unset($x);$this->procurement_latest_changes($rows,'po');wp_send_json_success(['rows'=>$rows]);
     }
     public function ajax_purchase_order_items_master() {
         $this->sp_po_item_rows(false);
@@ -486,22 +506,26 @@ trait BSM_Site_Procurement {
         if($pending)$where.=" AND po.site_id>0 AND po.requisition_id>0 AND LOWER(po.status) IN ('approved','partly_received','partially_received','fully_received')";
         foreach(['site_id','vendor_id'] as $key)if(!empty($_POST[$key])){$where.=" AND po.$key=%d";$args[]=(int)$_POST[$key];}
         if(!empty($_POST['search'])){$where.=' AND (po.po_no LIKE %s OR s.site_name LIKE %s OR r.requisition_no LIKE %s OR i.item_name LIKE %s)';$term='%'.$wpdb->esc_like(sanitize_text_field($_POST['search'])).'%';array_push($args,$term,$term,$term,$term);}
-        $sql="SELECT poi.*,poi.id po_item_id,po.po_no,po.po_date,po.created_at po_created_at,po.approved_at,po.site_id,po.requisition_id,po.remarks,po.required_date,po.status,po.vendor_id,s.site_name,r.requisition_no,v.vendor_name,i.item_name,u.unit_name,COALESCE(i.gst_rate,0) gst_rate FROM {$p}purchase_order_items poi JOIN {$p}purchase_orders po ON po.id=poi.purchase_order_id LEFT JOIN {$p}sites s ON s.id=po.site_id LEFT JOIN {$p}material_requisitions r ON r.id=po.requisition_id LEFT JOIN {$p}vendors v ON v.id=po.vendor_id LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE $where ORDER BY po.po_date,po.id,poi.id";
-        $raw=$wpdb->get_results($args?$wpdb->prepare($sql,$args):$sql,ARRAY_A)?:[];$rows=[];foreach($raw as $x){$x['approved_date']=$this->requisition_approved_date($x['approved_at']??'');$x['created_time_ist']='';if(!empty($x['po_created_at'])&&substr($x['po_created_at'],0,4)!=='0000'){try{$stamp=new DateTimeImmutable($x['po_created_at'],wp_timezone());$x['created_time_ist']=$stamp->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('H:i');}catch(Exception $e){}}$x['received_qty']=$this->po_item_received_qty($x['id']);$x['pending_qty']=max(0,round($x['po_qty']-$x['received_qty'],2));if(!$pending||$x['pending_qty']>0.009)$rows[]=$x;}wp_send_json_success(['rows'=>$rows]);
+        $sql="SELECT poi.*,poi.id po_item_id,po.po_no,po.po_date,po.created_at po_created_at,po.approved_at,po.site_id,po.requisition_id,po.remarks,po.required_date,po.status,po.vendor_id,s.site_name,r.requisition_no,v.vendor_name,i.item_name,u.unit_name,i.gst_rate AS item_gst_rate FROM {$p}purchase_order_items poi JOIN {$p}purchase_orders po ON po.id=poi.purchase_order_id LEFT JOIN {$p}sites s ON s.id=po.site_id LEFT JOIN {$p}material_requisitions r ON r.id=po.requisition_id LEFT JOIN {$p}vendors v ON v.id=po.vendor_id LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE $where ORDER BY po.po_date,po.id,poi.id";
+        $raw=$wpdb->get_results($args?$wpdb->prepare($sql,$args):$sql,ARRAY_A)?:[];$rows=[];foreach($raw as $x){$x=array_merge($x,$this->sp_po_item_financials($x));if($pending)$x['gst_rate']=$x['item_gst_rate']??0;$x['approved_date']=$this->requisition_approved_date($x['approved_at']??'');$x['created_time_ist']='';if(!empty($x['po_created_at'])&&substr($x['po_created_at'],0,4)!=='0000'){try{$stamp=new DateTimeImmutable($x['po_created_at'],wp_timezone());$x['created_time_ist']=$stamp->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('H:i');}catch(Exception $e){}}$x['received_qty']=$this->po_item_received_qty($x['id']);$x['pending_qty']=max(0,round($x['po_qty']-$x['received_qty'],2));if(!$pending||$x['pending_qty']>0.009)$rows[]=$x;}wp_send_json_success(['rows'=>$rows]);
     }
     public function ajax_purchase_order_update() {
         $this->sp_access(['purchase_order_master']);
         $this->verify_ajax();$this->site_procurement_upgrade();global $wpdb;$p=$this->prefix;$lock=null;
-        try{$lock=$this->ops_lock('site_procurement');$this->sp_write($wpdb->query('START TRANSACTION'));$id=(int)($_POST['id']??0);$po=$this->sp_po_head($id);$before=$this->procurement_snapshot('po',$id);$d=json_decode(wp_unslash($_POST['data']??'{}'),true);$input=json_decode(wp_unslash($_POST['items']??'[]'),true);
+        try{if(!$this->ensure_po_gst_columns())throw new Exception('PO GST storage is unavailable. Please retry.');$lock=$this->ops_lock('site_procurement');$this->sp_write($wpdb->query('START TRANSACTION'));$id=(int)($_POST['id']??0);$po=$this->sp_po_head($id);$before=$this->procurement_snapshot('po',$id);$d=json_decode(wp_unslash($_POST['data']??'{}'),true);$input=json_decode(wp_unslash($_POST['items']??'[]'),true);
             if(!$po['site_id']||!$po['requisition_id']||$po['status']==='cancelled'||!is_array($input)||!$input)throw new Exception('This PO cannot be edited. Historical POs require reference reconciliation.');
             $available=[];foreach($this->sp_requirements((int)$po['site_id'],(int)$po['requisition_id'],$id) as $r)$available[$r['requisition_item_id']]=$r;
-            $db=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$p}purchase_order_items WHERE purchase_order_id=%d",$id),ARRAY_A)?:[];$map=[];foreach($db as $it)$map[(int)$it['id']]=$it;
+            $db=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.gst_rate AS item_gst_rate FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id WHERE poi.purchase_order_id=%d",$id),ARRAY_A)?:[];$map=[];foreach($db as $it)$map[(int)$it['id']]=$it;
             if(count($input)!==count($map))throw new Exception('Keep the existing PO items; set unused quantities to zero.');$seen=[];$used=[];$received=0;$financial_change=false;$snapshot=json_decode($po['remarks']??'{}',true);if(!is_array($snapshot))$snapshot=[];
             foreach($input as $it){$key=(int)($it['id']??0);if(!isset($map[$key])||isset($seen[$key]))throw new Exception('Invalid PO Item.');$seen[$key]=true;$old=$map[$key];$ri=(int)$old['requisition_item_id'];if(!$ri)throw new Exception('Legacy item linkage needs reconciliation.');$qty=$this->sp_qty($it['po_qty']??0);$rate=$this->sp_qty($it['rate']??0,'Rate');if(abs($rate-(float)$old['rate'])>0.009)$financial_change=true;$got=$this->po_item_received_qty($key);$received+=$got;
                 if($qty+0.009<$got)throw new Exception('PO Qty cannot be less than Received Qty.');$used[$ri]=($used[$ri]??0)+$qty;
                 if($used[$ri]>(float)($available[$ri]['pending_po_qty']??0)+0.009)throw new Exception('PO Qty exceeds the approved requisition balance.');
                 if($got>0.009&&abs($rate-(float)$old['rate'])>0.009)throw new Exception('Rate cannot change after receipt.');
-                $this->sp_write($wpdb->update($p.'purchase_order_items',['po_qty'=>$qty,'rate'=>$rate],['id'=>$key]));
+                $financials=$this->sp_po_line_amounts($qty,$rate,$old['gst_rate_snapshot']??$old['item_gst_rate']??null);
+                $changed=abs($qty-(float)$old['po_qty'])>0.009||abs($rate-(float)$old['rate'])>0.009;
+                if($changed&&$financials['gst_rate_snapshot']===null)throw new Exception('Set the GST rate in Item Master before amending this PO.');
+                $update=['po_qty'=>$qty,'rate'=>$rate];if($changed||isset($old['gst_rate_snapshot']))$update=array_merge($update,$financials);
+                $this->sp_write($wpdb->update($p.'purchase_order_items',$update,['id'=>$key]));
                 foreach(($snapshot['supplier_quotations']??[]) as $n=>$quoteLine)if((int)($quoteLine['requisition_item_id']??0)===$ri || (int)($quoteLine['item_id']??0)===(int)$old['item_id']){$snapshot['supplier_quotations'][$n]['selected_rate']=$rate;$snapshot['supplier_quotations'][$n]['po_qty']=$qty;}
                 $this->sp_write($wpdb->delete($p.'purchase_order_item_allocations',['purchase_order_item_id'=>$key]));$this->sp_write($wpdb->insert($p.'purchase_order_item_allocations',['purchase_order_item_id'=>$key,'requisition_item_id'=>$ri,'allocated_qty'=>$qty,'created_at'=>current_time('mysql')]));}
             $vendor=(int)($d['vendor_id']??$po['vendor_id']);if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}vendors WHERE id=%d AND status='active'",$vendor)))throw new Exception('Select an active Supplier.');if($received>0.009&&$vendor!=(int)$po['vendor_id'])throw new Exception('Supplier cannot change after receipt.');

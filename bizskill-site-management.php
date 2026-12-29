@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.191
+ * Version: 0.0.192
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.191';
+    const VERSION = '0.0.192';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -256,6 +256,7 @@ final class BSM_Site_Management {
             $this->migrate_purchase_approval();
             $this->migrate_vendor_payment_allocations();
             $this->migrate_purchase_orders();
+            if(!$this->ensure_po_gst_columns())return;
             $this->migrate_consumption_item_documents();
             $this->migrate_consumption_item_documents();
             $this->migrate_material_dispatch_courier();
@@ -481,6 +482,7 @@ final class BSM_Site_Management {
             $this->migrate_purchase_approval();
             $this->migrate_vendor_payment_allocations();
             $this->migrate_purchase_orders();
+            if(!$this->ensure_po_gst_columns())return;
             $this->create_app_pages();
             $this->remove_obsolete_app_pages();
             $this->sync_existing_wp_users_to_bsm();
@@ -596,6 +598,17 @@ final class BSM_Site_Management {
         ) {$charset};");
     }
 
+    // NULL snapshots identify POs created before GST tracking; do not backfill them.
+    private function ensure_po_gst_columns() {
+        global $wpdb;$table=$this->prefix.'purchase_order_items';
+        foreach(['gst_rate_snapshot'=>'DECIMAL(7,2) NULL','basic_amount'=>'DECIMAL(18,2) NULL','gst_amount'=>'DECIMAL(18,2) NULL','total_amount'=>'DECIMAL(18,2) NULL'] as $col=>$type){
+            if(!$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s",$col))){
+                if($wpdb->query("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$type}")===false&&!$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s",$col)))return false;
+            }
+        }
+        return true;
+    }
+
     private function migrate_purchase_orders() {
         global $wpdb;
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
@@ -626,6 +639,10 @@ final class BSM_Site_Management {
             po_qty DECIMAL(18,2) NOT NULL DEFAULT 0,
             fixed_price DECIMAL(18,2) NOT NULL DEFAULT 0,
             rate DECIMAL(18,2) NOT NULL DEFAULT 0,
+            gst_rate_snapshot DECIMAL(7,2) NULL,
+            basic_amount DECIMAL(18,2) NULL,
+            gst_amount DECIMAL(18,2) NULL,
+            total_amount DECIMAL(18,2) NULL,
             created_at DATETIME NULL,
             PRIMARY KEY(id), KEY purchase_order_id(purchase_order_id), KEY requisition_item_id(requisition_item_id), KEY item_id(item_id)
         ) {$c};");
@@ -964,10 +981,9 @@ final class BSM_Site_Management {
                 $y=$top-24;
             }$y-=28;$rect($c,36,$y,523,28,[1,1,1]);
             // Approved PO rates are exclusive of GST. Round each line to paise before totaling.
-            $amount=round((float)$r['po_qty']*(float)$r['rate'],2,PHP_ROUND_HALF_UP);
-            $gstRate=isset($r['item_gst_rate'])&&is_numeric($r['item_gst_rate'])&&(float)$r['item_gst_rate']>=0?(float)$r['item_gst_rate']:null;
-            $subtotal+=$amount;
-            if($gstRate===null)$missingGst=true;else $gstTotal+=round($amount*$gstRate/100,2,PHP_ROUND_HALF_UP);
+            $financials=$this->sp_po_item_financials($r);
+            $amount=$financials['basic_amount'];$gstRate=$financials['gst_rate'];$subtotal+=$amount;
+            if($financials['gst_amount']===null)$missingGst=true;else $gstTotal+=$financials['gst_amount'];
             $vals=[strval($i+1),(string)($r['item_name']??''),(string)($r['hsn_code']??''),number_format((float)$r['po_qty'],2),(string)($r['unit_name']??''),number_format((float)$r['rate'],2),$gstRate!==null?rtrim(rtrim(number_format($gstRate,2,'.',''),'0'),'.').'%':'-',number_format($amount,2)];
             $tx=36;foreach($vals as $j=>$v){$txt($c,$tx+4,$y+10,$v,6.5,$j===1);$tx+=$cols[$j];}
         }
