@@ -150,6 +150,7 @@ final class BSM_Site_Management {
         add_action('wp_ajax_bsm_upload', [$this, 'ajax_upload']);
         add_action('wp_ajax_bsm_consumption_item_upload', [$this, 'ajax_consumption_item_upload']);
         add_action('wp_ajax_bsm_company_logo_upload', [$this, 'ajax_company_logo_upload']);
+        add_action('wp_ajax_bsm_po_signatory_settings', [$this, 'ajax_po_signatory_settings']);
         add_action('wp_ajax_bsm_company_upi_qr_upload', [$this, 'ajax_company_upi_qr_upload']);
         add_action('wp_ajax_nopriv_bsm_login', [$this, 'ajax_login']);
         add_action('wp_ajax_bsm_logout', [$this, 'ajax_logout']);
@@ -951,6 +952,11 @@ final class BSM_Site_Management {
         $rows=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.item_name,i.hsn_code,i.gst_rate AS item_gst_rate,u.unit_name FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE poi.purchase_order_id=%d ORDER BY poi.id",$id),ARRAY_A)?:[];
         $company=$wpdb->get_row("SELECT * FROM {$p}company_settings ORDER BY id DESC LIMIT 1",ARRAY_A)?:[];
         $theme=$this->bsm_pdf_theme_rgb($company);[$logoJpeg,$logoW,$logoH]=$this->bsm_pdf_image_jpeg($company['logo_url']??'');
+        $sigJpeg='';$sigW=0;$sigH=0;
+        if(in_array(strtolower((string)($h['status']??'')),['approved','sent','partly_received','partially_received','fully_received'],true)){
+            $signatory=get_option('bsm_po_signatory_image',[]);
+            if(is_array($signatory))[$sigJpeg,$sigW,$sigH]=$this->bsm_pdf_image_jpeg($signatory['jpeg']??'');
+        }
         $esc=function($v){$v=(string)$v;$v=function_exists('iconv')?(@iconv('UTF-8','Windows-1252//TRANSLIT',$v)?:$v):$v;return str_replace(['\\','(',')'],['\\\\','\\(','\\)'],$v);};
         $txt=function(&$c,$x,$y,$text,$size=9,$bold=false,$color=[0.08,0.15,0.27])use($esc){$font=$bold?'F2':'F1';$c.=sprintf("%.3f %.3f %.3f rg\n",$color[0],$color[1],$color[2]);$c.="BT /$font $size Tf 1 0 0 1 $x $y Tm (".$esc($text).") Tj ET\n";};
         $rect=function(&$c,$x,$y,$w,$hh,$fill=null,$stroke=[0.72,0.82,0.92],$lw=.5){if($fill)$c.=sprintf("%.3f %.3f %.3f rg\n",$fill[0],$fill[1],$fill[2]);$c.=sprintf("%.3f %.3f %.3f RG\n",$stroke[0],$stroke[1],$stroke[2]);$c.="$lw w\n$x $y $w $hh re ".($fill?'B':'S')."\n";};
@@ -993,7 +999,14 @@ final class BSM_Site_Management {
         $txt($c,386,$boxY+54,'Sub Total',7,true);$txt($c,480,$boxY+54,number_format($subtotal,2),7,true);
         $txt($c,386,$boxY+36,'GST',7,true);$txt($c,480,$boxY+36,$missingGst?'Not set':number_format($gstTotal,2),7,true);
         $line($c,382,$boxY+26,548,$boxY+26);$txt($c,386,$boxY+12,'Total Amount',8,true,$theme);$txt($c,480,$boxY+12,$missingGst?'Pending':number_format($grand,2),8,true,$theme);
-        $txt($c,36,$boxY+50,'Authorized Signatory',7,true,$theme);$line($c,36,$boxY+12,180,$boxY+12,$theme,.6);
+        if($sigJpeg&&$sigW&&$sigH){
+            $sigScale=min(120/$sigW,72/$sigH);
+            $sw=$sigW*$sigScale;$sh=$sigH*$sigScale;
+            $c.=sprintf("q %.2f 0 0 %.2f %.2f %.2f cm /ImSign Do Q\n",$sw,$sh,108-$sw/2,$boxY+21);
+            $txt($c,36,$boxY+8,'Authorized Signatory',7,true,$theme);
+        }else{
+            $txt($c,36,$boxY+50,'Authorized Signatory',7,true,$theme);$line($c,36,$boxY+12,180,$boxY+12,$theme,.6);
+        }
         $txt($c,36,34,'For '.$companyName,7,true,$theme);
 
         $metadata = json_decode($h['remarks'] ?? '', true);
@@ -1023,10 +1036,16 @@ final class BSM_Site_Management {
         $pages[]=$c;
         $resources="/Font << /F1 3 0 R /F2 4 0 R >>";
         $objs=["<< /Type /Catalog /Pages 2 0 R >>",'',"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"];
+        $xobjects=[];
         if($logoJpeg&&$logoW&&$logoH){
-            $resources.=" /XObject << /Im1 5 0 R >>";
+            $xobjects[]='/Im1 '.(count($objs)+1).' 0 R';
             $objs[]="<< /Type /XObject /Subtype /Image /Width $logoW /Height $logoH /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ".strlen($logoJpeg)." >>\nstream\n".$logoJpeg."\nendstream";
         }
+        if($sigJpeg&&$sigW&&$sigH){
+            $xobjects[]='/ImSign '.(count($objs)+1).' 0 R';
+            $objs[]="<< /Type /XObject /Subtype /Image /Width $sigW /Height $sigH /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ".strlen($sigJpeg)." >>\nstream\n".$sigJpeg."\nendstream";
+        }
+        if($xobjects)$resources.=" /XObject << ".implode(' ',$xobjects)." >>";
         $kids=[];
         foreach($pages as $stream){
             $page=count($objs)+1;
@@ -6974,6 +6993,37 @@ final class BSM_Site_Management {
             $rows[]=['user_id'=>$uid,'name'=>$u['name'],'designation'=>$u['designation'],'monthly_salary'=>round($latest,2),'present_days'=>$present,'holiday_days'=>count($holidays),'absent_days'=>$absent,'marked_days'=>$marked,'days_in_month'=>$days_in_month,'payable_salary'=>round($payable,2)];
         }
         wp_send_json_success(['month'=>$month,'rows'=>$rows]);
+    }
+
+    // Keep the reusable signature out of general Company Settings responses and public assets.
+    public function ajax_po_signatory_settings(){
+        $this->verify_ajax();
+        if(!current_user_can('manage_options')) wp_send_json_error(['message'=>'Permission denied'],403);
+        $key='bsm_po_signatory_image';
+        $mode=sanitize_key($_POST['mode']??'get');
+        if($mode==='remove'){
+            delete_option($key);
+            wp_send_json_success(['image'=>'','message'=>'Authorised signatory removed']);
+        }
+        if($mode==='save'){
+            $images=[];
+            foreach(['png'=>'image/png','jpeg'=>'image/jpeg'] as $name=>$mime){
+                $value=(string)wp_unslash($_POST[$name]??'');
+                $prefix='data:'.$mime.';base64,';
+                if(strpos($value,$prefix)!==0 || strlen($value)>3000000)wp_send_json_error(['message'=>'Invalid or oversized signature image.']);
+                $bytes=base64_decode(substr($value,strlen($prefix)),true);
+                $info=$bytes===false?false:@getimagesizefromstring($bytes);
+                if(!$info||$info['mime']!==$mime||$info[0]<1||$info[1]<1||$info[0]>1000||$info[1]>1000)wp_send_json_error(['message'=>'Invalid signature image.']);
+                $images[$name]=$prefix.base64_encode($bytes);
+            }
+            $images['updated_by']=get_current_user_id();
+            $images['updated_at']=current_time('mysql');
+            if(!update_option($key,$images,false)&&get_option($key)!==$images)wp_send_json_error(['message'=>'Unable to save authorised signatory.']);
+            wp_send_json_success(['image'=>$images['png'],'message'=>'Authorised signatory saved']);
+        }
+        if($mode!=='get')wp_send_json_error(['message'=>'Invalid operation.']);
+        $saved=get_option($key,[]);
+        wp_send_json_success(['image'=>is_array($saved)?($saved['png']??''):'']);
     }
 
     public function ajax_company_logo_upload(){
