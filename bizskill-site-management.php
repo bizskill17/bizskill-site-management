@@ -954,19 +954,27 @@ final class BSM_Site_Management {
         $top=596;$headers=['Sl','Item','HSN','Qty','Unit','Rate','GST %','Amount'];$cols=[28,180,48,48,48,57,44,70];$tx=36;
         $rect($c,36,$top-24,523,24,$theme,$theme,0);
         foreach($headers as $i=>$hh){$txt($c,$tx+4,$top-16,$hh,6.6,true,[1,1,1]);$tx+=$cols[$i];}
-        $pageHeader=$c;$pages=[];$y=$top-24;$grand=0;
+        $pageHeader=$c;$pages=[];$y=$top-24;$subtotal=0;$gstTotal=0;$missingGst=false;
         foreach($rows as $i=>$r){
             if ($i > 0 && $i % 13 === 0) {
                 $pages[]=$c;
                 $c=$pageHeader;
                 $y=$top-24;
-            }$y-=28;$rect($c,36,$y,523,28,[1,1,1]);$amount=(float)$r['po_qty']*(float)$r['rate'];$grand+=$amount;
-            $vals=[strval($i+1),(string)($r['item_name']??''),(string)($r['hsn_code']??''),number_format((float)$r['po_qty'],2),(string)($r['unit_name']??''),number_format((float)$r['rate'],2),isset($r['item_gst_rate'])&&is_numeric($r['item_gst_rate'])?rtrim(rtrim(number_format((float)$r['item_gst_rate'],2,'.',''),'0'),'.').'%':'-',number_format($amount,2)];
+            }$y-=28;$rect($c,36,$y,523,28,[1,1,1]);
+            // Approved PO rates are exclusive of GST. Round each line to paise before totaling.
+            $amount=round((float)$r['po_qty']*(float)$r['rate'],2,PHP_ROUND_HALF_UP);
+            $gstRate=isset($r['item_gst_rate'])&&is_numeric($r['item_gst_rate'])&&(float)$r['item_gst_rate']>=0?(float)$r['item_gst_rate']:null;
+            $subtotal+=$amount;
+            if($gstRate===null)$missingGst=true;else $gstTotal+=round($amount*$gstRate/100,2,PHP_ROUND_HALF_UP);
+            $vals=[strval($i+1),(string)($r['item_name']??''),(string)($r['hsn_code']??''),number_format((float)$r['po_qty'],2),(string)($r['unit_name']??''),number_format((float)$r['rate'],2),$gstRate!==null?rtrim(rtrim(number_format($gstRate,2,'.',''),'0'),'.').'%':'-',number_format($amount,2)];
             $tx=36;foreach($vals as $j=>$v){$txt($c,$tx+4,$y+10,$v,6.5,$j===1);$tx+=$cols[$j];}
         }
         if(!$rows){$y-=28;$rect($c,36,$y,523,28,[1,1,1]);$txt($c,46,$y+10,'No PO items found.',7);}
-        $boxY=max(112,$y-94);$rect($c,372,$boxY,187,70,[0.965,0.98,0.995]);$txt($c,386,$boxY+50,'Sub Total',7,true);$txt($c,486,$boxY+50,number_format($grand,2),7,true);
-        $line($c,382,$boxY+40,548,$boxY+40);$txt($c,386,$boxY+24,'Total Amount',8,true,$theme);$txt($c,486,$boxY+24,number_format($grand,2),8,true,$theme);
+        $grand=round($subtotal+$gstTotal,2,PHP_ROUND_HALF_UP);
+        $boxY=max(112,$y-94);$rect($c,372,$boxY,187,70,[0.965,0.98,0.995]);
+        $txt($c,386,$boxY+54,'Sub Total',7,true);$txt($c,480,$boxY+54,number_format($subtotal,2),7,true);
+        $txt($c,386,$boxY+36,'GST',7,true);$txt($c,480,$boxY+36,$missingGst?'Not set':number_format($gstTotal,2),7,true);
+        $line($c,382,$boxY+26,548,$boxY+26);$txt($c,386,$boxY+12,'Total Amount',8,true,$theme);$txt($c,480,$boxY+12,$missingGst?'Pending':number_format($grand,2),8,true,$theme);
         $txt($c,36,$boxY+50,'Authorized Signatory',7,true,$theme);$line($c,36,$boxY+12,180,$boxY+12,$theme,.6);
         $txt($c,36,34,'For '.$companyName,7,true,$theme);
 
