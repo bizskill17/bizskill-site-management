@@ -931,7 +931,7 @@ final class BSM_Site_Management {
     private function generate_purchase_order_pdf($id, $returnBytes = false){
         global $wpdb;$p=$this->prefix;
         $h=$wpdb->get_row($wpdb->prepare("SELECT po.*,s.site_name,s.site_location,r.requisition_no,v.vendor_name,v.mobile vendor_mobile,v.address vendor_address,v.gstin vendor_gstin,w.warehouse_name FROM {$p}purchase_orders po LEFT JOIN {$p}sites s ON s.id=po.site_id LEFT JOIN {$p}material_requisitions r ON r.id=po.requisition_id LEFT JOIN {$p}vendors v ON v.id=po.vendor_id LEFT JOIN {$p}warehouses w ON w.id=po.warehouse_id WHERE po.id=%d",$id),ARRAY_A);if(!$h)return '';
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.item_name,i.hsn_code,u.unit_name FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE poi.purchase_order_id=%d ORDER BY poi.id",$id),ARRAY_A)?:[];
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT poi.*,i.item_name,i.hsn_code,i.gst_rate AS item_gst_rate,u.unit_name FROM {$p}purchase_order_items poi LEFT JOIN {$p}items i ON i.id=poi.item_id LEFT JOIN {$p}units u ON u.id=poi.unit_id WHERE poi.purchase_order_id=%d ORDER BY poi.id",$id),ARRAY_A)?:[];
         $company=$wpdb->get_row("SELECT * FROM {$p}company_settings ORDER BY id DESC LIMIT 1",ARRAY_A)?:[];
         $theme=$this->bsm_pdf_theme_rgb($company);[$logoJpeg,$logoW,$logoH]=$this->bsm_pdf_image_jpeg($company['logo_url']??'');
         $esc=function($v){$v=(string)$v;$v=function_exists('iconv')?(@iconv('UTF-8','Windows-1252//TRANSLIT',$v)?:$v):$v;return str_replace(['\\','(',')'],['\\\\','\\(','\\)'],$v);};
@@ -951,7 +951,7 @@ final class BSM_Site_Management {
         $meta=[['PO No.',$h['po_no']??'-'],['Date',!empty($h['po_date'])?date('d/m/Y',strtotime($h['po_date'])):'-'],['Supplier',$h['vendor_name']??'-'],['Requisition',$h['requisition_no']??'-'],['Address',$h['vendor_address']??'-'],['GST No.',$h['vendor_gstin']??'-'],['Deliver At',trim(($h['site_name']??'').' / '.($h['site_location']??''))?:($h['warehouse_name']??'-')]];
         $y=696;foreach($meta as $i=>$mv){$txt($c,47,$y,$mv[0],7,true);$txt($c,105,$y,(string)$mv[1],7,false);$y-=12;}
         $noteHeader = $c;
-        $top=596;$headers=['Sl','Item','HSN','Qty','Unit','Rate','Amount'];$cols=[28,180,48,48,48,68,103];$tx=36;
+        $top=596;$headers=['Sl','Item','HSN','Qty','Unit','Rate','GST %','Amount'];$cols=[28,180,48,48,48,57,44,70];$tx=36;
         $rect($c,36,$top-24,523,24,$theme,$theme,0);
         foreach($headers as $i=>$hh){$txt($c,$tx+4,$top-16,$hh,6.6,true,[1,1,1]);$tx+=$cols[$i];}
         $pageHeader=$c;$pages=[];$y=$top-24;$grand=0;
@@ -961,7 +961,7 @@ final class BSM_Site_Management {
                 $c=$pageHeader;
                 $y=$top-24;
             }$y-=28;$rect($c,36,$y,523,28,[1,1,1]);$amount=(float)$r['po_qty']*(float)$r['rate'];$grand+=$amount;
-            $vals=[strval($i+1),(string)($r['item_name']??''),(string)($r['hsn_code']??''),number_format((float)$r['po_qty'],2),(string)($r['unit_name']??''),number_format((float)$r['rate'],2),number_format($amount,2)];
+            $vals=[strval($i+1),(string)($r['item_name']??''),(string)($r['hsn_code']??''),number_format((float)$r['po_qty'],2),(string)($r['unit_name']??''),number_format((float)$r['rate'],2),isset($r['item_gst_rate'])&&is_numeric($r['item_gst_rate'])?rtrim(rtrim(number_format((float)$r['item_gst_rate'],2,'.',''),'0'),'.').'%':'-',number_format($amount,2)];
             $tx=36;foreach($vals as $j=>$v){$txt($c,$tx+4,$y+10,$v,6.5,$j===1);$tx+=$cols[$j];}
         }
         if(!$rows){$y-=28;$rect($c,36,$y,523,28,[1,1,1]);$txt($c,46,$y+10,'No PO items found.',7);}
