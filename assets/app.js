@@ -2114,7 +2114,13 @@ function resizeDefaultPoNotes(field){
   field.style.setProperty('height',Math.ceil(Math.max(72,field.scrollHeight+borders))+'px','important');
 }
 $(document).on('input','#bsm-form-fields textarea[name="default_po_notes"]',function(){resizeDefaultPoNotes(this);});
-$(window).on('resize',function(){$('#bsm-form-fields textarea[name="default_po_notes"]:visible').each(function(){resizeDefaultPoNotes(this);});});
+$(document).on('input','#bsm-form-fields textarea[name="notes"]',function(){
+  if($('#bsm-form').data('module')==='purchase_order_edit')resizeDefaultPoNotes(this);
+});
+$(window).on('resize',function(){
+  $('#bsm-form-fields textarea[name="default_po_notes"]:visible').each(function(){resizeDefaultPoNotes(this);});
+  if($('#bsm-form').data('module')==='purchase_order_edit')$('#bsm-form-fields textarea[name="notes"]:visible').each(function(){resizeDefaultPoNotes(this);});
+});
 
 
 // All Item Master items are available. BOQ quantity is informative; requisition
@@ -4543,6 +4549,7 @@ $(document).on('click','.po-edit',async function(e){
   const vendorOpts=(App.options.vendors||[]).map(x=>`<option value="${x.id}" ${String(x.id)===String(h.vendor_id)?'selected':''}>${esc(x.label||x.vendor_name||x.name||'')}</option>`).join('');const whOpts=(App.options.warehouses||[]).map(x=>`<option value="${x.id}" ${String(x.id)===String(h.warehouse_id)?'selected':''}>${esc(x.label||x.warehouse_name||x.name||'')}</option>`).join('');
   $('#bsm-form-fields').html(`<label><span class="bsm-field-label">PO No.</span><input value="${esc(h.po_no||'')}" readonly></label><label><span class="bsm-field-label">PO Date</span><input type="date" lang="en-GB" name="po_date" value="${esc(h.po_date||'')}"></label><label><span class="bsm-field-label">Supplier</span><select name="vendor_id" ${locked?'disabled':''}>${vendorOpts}</select></label><label><span class="bsm-field-label">Site</span><input readonly value="${esc(h.site_name||'Needs assignment')}"></label><label><span class="bsm-field-label">Requisition No.</span><input readonly value="${esc(h.requisition_no||'Needs assignment')}"></label><label><span class="bsm-field-label">Required Date</span><input type="date" lang="en-GB" name="required_date" value="${esc(h.required_date||'')}"></label><label class="wide"><span class="bsm-field-label">Amendment reason (required for Supplier / Rate changes)</span><textarea name="remarks"></textarea></label><label class="wide"><span class="bsm-field-label">Notes</span><textarea name="notes" rows="2" maxlength="1000">${esc(h.notes||'')}</textarea></label>`);
   let ih='<div class="bsm-table-wrap"><table><thead><tr><th>Item</th><th>Unit</th><th class="num">Received Qty</th><th class="num">PO Qty</th><th class="num">Rate</th><th class="num">GST %</th><th class="num">Basic Amount</th><th class="num">GST Amount</th><th class="num">Total (Incl. GST)</th></tr></thead><tbody>';items.forEach(it=>{ih+=`<tr data-id="${it.id}" data-gst-rate="${esc(it.gst_rate??'')}"><td>${esc(it.item_name||'')}</td><td>${esc(it.unit_name||'')}</td><td class="num">${Number(it.received_qty||0).toFixed(2)}</td><td><input class="po-edit-qty num" type="number" min="${Number(it.received_qty||0)}" step="0.01" value="${Number(it.po_qty||0).toFixed(2)}"></td><td><input class="po-edit-rate num" type="number" min="0" step="0.01" value="${Number(it.rate||0).toFixed(2)}"></td><td class="num">${poGstPercent(it.gst_rate)}</td><td class="num po-edit-basic">${poMoney(it.basic_amount)}</td><td class="num po-edit-gst">${poMoney(it.gst_amount)}</td><td class="num po-edit-total">${poMoney(it.total_amount)}</td></tr>`;});ih+='</tbody></table></div>';$('#bsm-line-items').html(ih);$('#bsm-documents').empty();$('#bsm-modal').show();
+  $('#bsm-form-fields textarea[name="notes"]').each(function(){resizeDefaultPoNotes(this);});
 });
 $(document).on('input change','.po-edit-qty,.po-edit-rate',function(){
   const $row=$(this).closest('tr'),a=poLineAmounts($row.find('.po-edit-qty').val(),$row.find('.po-edit-rate').val(),$row.attr('data-gst-rate'));
