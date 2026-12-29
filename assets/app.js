@@ -1671,6 +1671,9 @@ async function renderCompanySettings(){
     if(match) row.state_id=match.id;
   }
   App.editId=row.id||0;
+  if(BSM.currentUser?.is_admin){
+    try{const sign=await ajax('bsm_po_signatory_settings',{mode:'get'});if(sign.success)row.po_signatory_image=sign.data.image||'';else row.po_signatory_error=true;}catch(e){row.po_signatory_error=true;}
+  }
   App.companySettingsRow=row;
   const hasValue=v=>String(v??'').trim()!=='';
   const stateName=labelFor('states',row.state_id)||row.state;
@@ -1687,6 +1690,7 @@ async function renderCompanySettings(){
   for(const [label,url] of [['Company Logo',row.logo_url],['UPI QR',row.upi_qr_url]]){
     if(hasValue(url)) h+=`<tr><td>${label}</td><td><img class="bsm-company-settings-logo-view" src="${esc(url)}" alt="${label}"></td></tr>`;
   }
+  if(BSM.currentUser?.is_admin)h+=`<tr><td>Authorised Signatory</td><td>${row.po_signatory_image?`<img class="bsm-company-settings-logo-view" style="max-height:116px" src="${esc(row.po_signatory_image)}" alt="Authorised Signatory">`:row.po_signatory_error?'Unable to load':'Not uploaded'}</td></tr>`;
   const bankDetails=[
     ['Account Holder',row.bank_account_holder],['Bank',row.bank_name],['Branch',row.bank_branch],
     ['IFSC',row.bank_ifsc],['Account No.',row.bank_account_no]
@@ -1733,6 +1737,7 @@ function openCompanySettingsEditor(){
   h+=`<label class="wide bsm-company-logo-field"><span class="bsm-field-label">Company Logo</span><div class="bsm-company-logo-upload">${row.logo_url?`<img id="bsm-company-logo-preview" src="${esc(row.logo_url)}" alt="Company Logo">`:'<div id="bsm-company-logo-preview" class="bsm-logo-placeholder">No logo uploaded</div>'}<input type="file" id="bsm-company-logo-file" accept="image/png,image/jpeg,image/webp"><button type="button" id="bsm-company-logo-upload-btn" class="bsm-btn">Upload Logo</button></div></label>`;
   h+=`<label class="wide bsm-company-logo-field"><span class="bsm-field-label">UPI QR</span><div class="bsm-company-logo-upload">${row.upi_qr_url?`<img id="bsm-company-upi-qr-preview" src="${esc(row.upi_qr_url)}" alt="UPI QR">`:'<div id="bsm-company-upi-qr-preview" class="bsm-logo-placeholder">No UPI QR uploaded</div>'}<input type="file" id="bsm-company-upi-qr-file" accept="image/png,image/jpeg,image/webp"><button type="button" id="bsm-company-upi-qr-upload-btn" class="bsm-btn">Upload UPI QR</button></div></label>`;
 
+  if(BSM.currentUser?.is_admin)h+=`<div class="wide bsm-company-logo-field"><span class="bsm-field-label">Authorised Signatory</span><div class="bsm-company-logo-upload" style="flex-wrap:wrap">${row.po_signatory_image?`<img id="bsm-po-signatory-preview" src="${esc(row.po_signatory_image)}" alt="Authorised Signatory" style="max-height:120px;max-width:180px;object-fit:contain">`:'<div id="bsm-po-signatory-preview" class="bsm-logo-placeholder">No signature uploaded</div>'}<input type="file" id="bsm-po-signatory-file" accept="image/png,image/jpeg,image/webp"><button type="button" id="bsm-po-signatory-upload" class="bsm-btn">Upload Signature</button><button type="button" id="bsm-po-signatory-remove" class="bsm-btn" ${row.po_signatory_image?'':'disabled'}>Remove</button></div><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="bsm-po-signatory-clean" checked> Remove paper background</label><label style="display:flex;align-items:center;gap:6px">Trim left (%) <input type="number" id="bsm-po-signatory-trim" min="0" max="40" value="0" style="width:72px"></label></div></div>`;
   h+='</div><div class="bsm-form-actions"><button type="button" id="bsm-company-settings-cancel" class="bsm-btn bsm-btn-cancel">Cancel</button><button type="submit" class="bsm-btn bsm-btn-primary">Save</button></div></form>';
   $('.bsm-settings-panel').html(h);
   bsmEnhanceSearchableSelects(document.getElementById('bsm-company-settings-form'));
@@ -1781,6 +1786,55 @@ async function uploadCompanyUpiQrFile(file,{silent=false}={}){
   }catch(e){const message='UPI QR upload failed while reading or saving the image.';if(!silent)showToast(message,true);return {success:false,message};}
 }
 
+// Process the original image locally without redrawing the stamp or signature.
+async function preparePoSignatory(file){
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Select a PNG, JPG or WEBP image.');
+  if(file.size>15*1024*1024)throw new Error('Signature image must be 15 MB or smaller.');
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(new Error('Unable to read signature image.'));image.src=url;});
+    const trim=Math.min(40,Math.max(0,Number($('#bsm-po-signatory-trim').val())||0))/100;
+    const x=Math.floor(img.naturalWidth*trim),sourceW=img.naturalWidth-x,sourceH=img.naturalHeight;
+    const scale=Math.min(1,960/Math.max(sourceW,sourceH));
+    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(sourceW*scale));canvas.height=Math.max(1,Math.round(sourceH*scale));
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,x,0,sourceW,sourceH,0,0,canvas.width,canvas.height);
+    let output=canvas;
+    if($('#bsm-po-signatory-clean').prop('checked')){
+      const w=canvas.width,h=canvas.height,pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
+      let minX=w,minY=h,maxX=-1,maxY=-1;
+      for(let i=0;i<data.length;i+=4){
+        const r=data[i],g=data[i+1],b=data[i+2],chroma=Math.max(r,g,b)-Math.min(r,g,b),brightness=(r+g+b)/3;
+        // Retain coloured ink (blue/purple stamps) and dark neutral ink; remove light grey paper.
+        const strength=Math.max((chroma-12)/20,(115-brightness)/40);
+        data[i+3]=Math.round(data[i+3]*Math.max(0,Math.min(1,strength)));
+        if(data[i+3]>32){const pos=i/4,px=pos%w,py=Math.floor(pos/w);minX=Math.min(minX,px);maxX=Math.max(maxX,px);minY=Math.min(minY,py);maxY=Math.max(maxY,py);}
+      }
+      if(maxX<minX||maxY<minY)throw new Error('No visible ink detected. Uncheck Remove paper background to keep the original.');
+      ctx.putImageData(pixels,0,0);
+      minX=Math.max(0,minX-6);minY=Math.max(0,minY-6);maxX=Math.min(w-1,maxX+6);maxY=Math.min(h-1,maxY+6);
+      output=document.createElement('canvas');output.width=maxX-minX+1;output.height=maxY-minY+1;
+      output.getContext('2d').drawImage(canvas,minX,minY,output.width,output.height,0,0,output.width,output.height);
+    }
+    const white=document.createElement('canvas');white.width=output.width;white.height=output.height;
+    const whiteCtx=white.getContext('2d');whiteCtx.fillStyle='#fff';whiteCtx.fillRect(0,0,white.width,white.height);whiteCtx.drawImage(output,0,0);
+    return {png:output.toDataURL('image/png'),jpeg:white.toDataURL('image/jpeg',0.94)};
+  }finally{URL.revokeObjectURL(url);}
+}
+function paintPoSignatoryPreview(image){
+  $('#bsm-po-signatory-preview').replaceWith(image?`<img id="bsm-po-signatory-preview" src="${esc(image)}" alt="Authorised Signatory" style="max-height:120px;max-width:180px;object-fit:contain">`:'<div id="bsm-po-signatory-preview" class="bsm-logo-placeholder">No signature uploaded</div>');
+}
+async function uploadPoSignatory(file,{silent=false}={}){
+  try{
+    const images=await preparePoSignatory(file);
+    const response=await ajax('bsm_po_signatory_settings',{mode:'save',...images});
+    if(!response.success)throw new Error(response.data?.message||'Unable to save signature.');
+    App.companySettingsRow.po_signatory_image=response.data.image;
+    paintPoSignatoryPreview(response.data.image);$('#bsm-po-signatory-file').val('');$('#bsm-po-signatory-remove').prop('disabled',false);
+    if(!silent)showToast('Authorised signatory saved');
+    return {success:true};
+  }catch(e){const message=e.message||'Unable to upload signature.';if(!silent)showToast(message,true);return {success:false,message};}
+}
+
 async function saveCompanySettings(){
   const data={id:App.editId};
   $('#bsm-company-settings-form').find('input,select,textarea').each(function(){if(!this.name)return;data[this.name]=isDateFieldName(this.name)?dateSql($(this).val()):$(this).val();});
@@ -1799,6 +1853,12 @@ async function saveCompanySettings(){
     $save.text('Uploading UPI QR...');
     const upQr=await uploadCompanyUpiQrFile(qrFile,{silent:true});
     if(!upQr.success){$save.prop('disabled',false).text('Save');showToast('Company Settings saved, but '+(upQr.message||'UPI QR upload failed'),true);return;}
+  }
+  const signFile=$('#bsm-po-signatory-file')[0]?.files?.[0];
+  if(signFile){
+    $save.text('Uploading Signature...');
+    const sign=await uploadPoSignatory(signFile,{silent:true});
+    if(!sign.success){$save.prop('disabled',false).text('Save');showToast('Company Settings saved, but '+sign.message,true);return;}
   }
   showToast('Company Settings saved');
   setTimeout(()=>location.reload(),500);
@@ -4682,6 +4742,27 @@ $(document).on('click','#bsm-modal-close,#bsm-form-cancel',function(){if(directF
 $(document).on('submit','#bsm-company-settings-form',function(e){e.preventDefault();saveCompanySettings();});
 $(document).on('click','#bsm-company-settings-edit',function(){openCompanySettingsEditor();});
 $(document).on('click','#bsm-company-settings-cancel',function(){renderCompanySettings();});
+$(document).on('change','#bsm-po-signatory-file,#bsm-po-signatory-clean,#bsm-po-signatory-trim',async function(){
+  const input=$('#bsm-po-signatory-file')[0],file=input?.files?.[0];
+  if(!file){paintPoSignatoryPreview(App.companySettingsRow?.po_signatory_image||'');return;}
+  const token=Symbol();input.bsmSignaturePreview=token;
+  try{const images=await preparePoSignatory(file);if(input.bsmSignaturePreview===token&&input.files?.[0]===file)paintPoSignatoryPreview(images.png);}
+  catch(e){if(input.bsmSignaturePreview===token){paintPoSignatoryPreview(App.companySettingsRow?.po_signatory_image||'');showToast(e.message,true);}}
+});
+$(document).on('click','#bsm-po-signatory-upload',async function(){
+  const file=$('#bsm-po-signatory-file')[0]?.files?.[0];if(!file)return showToast('Select a signature image first.',true);
+  const $btn=$(this).prop('disabled',true).text('Uploading...');
+  try{await uploadPoSignatory(file);}finally{$btn.prop('disabled',false).text('Upload Signature');}
+});
+$(document).on('click','#bsm-po-signatory-remove',async function(){
+  if(!confirm('Remove the authorised signatory from future PO PDFs?'))return;
+  const $btn=$(this).prop('disabled',true);
+  try{
+    const r=await ajax('bsm_po_signatory_settings',{mode:'remove'});
+    if(!r.success)throw new Error(r.data?.message||'Unable to remove signature.');
+    App.companySettingsRow.po_signatory_image='';$('#bsm-po-signatory-file').val('');paintPoSignatoryPreview('');showToast('Authorised signatory removed');
+  }catch(e){$btn.prop('disabled',false);showToast(e.message||'Unable to remove signature.',true);}
+});
 $(document).on('click','#bsm-company-logo-upload-btn',async function(){
   const file=$('#bsm-company-logo-file')[0]?.files?.[0];
   if(!file){showToast('Please select a logo file',true);return;}
