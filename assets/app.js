@@ -4548,7 +4548,22 @@ $(document).on('input change','.po-edit-qty,.po-edit-rate',function(){
   const $row=$(this).closest('tr'),a=poLineAmounts($row.find('.po-edit-qty').val(),$row.find('.po-edit-rate').val(),$row.attr('data-gst-rate'));
   $row.find('.po-edit-basic').text(poMoney(a.basic_amount));$row.find('.po-edit-gst').text(poMoney(a.gst_amount));$row.find('.po-edit-total').text(poMoney(a.total_amount));
 });
-$(document).on('submit','#bsm-form',async function(e){if($(this).data('module')!=='purchase_order_edit')return;e.preventDefault();const data={po_date:$('#bsm-form-fields [name="po_date"]').val(),vendor_id:$('#bsm-form-fields [name="vendor_id"]').val(),warehouse_id:$('#bsm-form-fields [name="warehouse_id"]').val(),required_date:$('#bsm-form-fields [name="required_date"]').val(),remarks:$('#bsm-form-fields [name="remarks"]').val(),notes:$('#bsm-form-fields [name="notes"]').val()};const items=[];$('#bsm-line-items tbody tr').each(function(){items.push({id:$(this).data('id'),po_qty:$(this).find('.po-edit-qty').val(),rate:$(this).find('.po-edit-rate').val()});});const r=await ajax('bsm_purchase_order_update',{id:App.editId,data:JSON.stringify(data),items:JSON.stringify(items)});if(r.success){showToast(r.data.message||'PO updated');$('#bsm-modal').hide();loadPurchaseOrderMaster();}else showToast(r.data?.message||'Unable to update PO',true);});
+$(document).on('submit','#bsm-form',async function(e){
+  const $form=$(this);
+  if($form.data('module')!=='purchase_order_edit')return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if($form.data('po-edit-saving'))return;
+  const id=App.editId;
+  const data={po_date:$('#bsm-form-fields [name="po_date"]').val(),vendor_id:$('#bsm-form-fields [name="vendor_id"]').val(),warehouse_id:$('#bsm-form-fields [name="warehouse_id"]').val(),required_date:$('#bsm-form-fields [name="required_date"]').val(),remarks:$('#bsm-form-fields [name="remarks"]').val(),notes:$('#bsm-form-fields [name="notes"]').val()};
+  const items=[];$('#bsm-line-items tbody tr').each(function(){items.push({id:$(this).data('id'),po_qty:$(this).find('.po-edit-qty').val(),rate:$(this).find('.po-edit-rate').val()});});
+  const $save=$form.find('button[type="submit"],#bsm-form-save');$form.data('po-edit-saving',true);$save.prop('disabled',true);
+  try{
+    const r=await ajax('bsm_purchase_order_update',{id,data:JSON.stringify(data),items:JSON.stringify(items)});
+    if(r.success){showToast(r.data.message||'PO updated');$('#bsm-modal').hide();await loadPurchaseOrderMaster();}
+    else showToast(r.data?.message||'Unable to update PO',true);
+  }catch(err){showToast('Unable to confirm PO update. Check PO Master before retrying.',true);}
+  finally{$form.removeData('po-edit-saving');$save.prop('disabled',false);}
+});
 $(document).on('click','.po-cancel',async function(){if(!confirm('Cancel this PO?'))return;const r=await ajax('bsm_purchase_order_cancel',{id:$(this).data('id')});if(r.success){showToast('PO cancelled');loadPurchaseOrderMaster();}else showToast(r.data?.message||'Unable to cancel PO',true);});
 $(document).on('input','#po_items_search',function(){clearTimeout(App.poims);App.poims=setTimeout(()=>loadPurchaseOrderItemsMaster(),350);});
 $(document).on('change','#po_items_site,#po_items_vendor',()=>loadPurchaseOrderItemsMaster());
@@ -4679,7 +4694,7 @@ $(document).on('click','#bsm-company-upi-qr-upload-btn',async function(){
 });
 
 $(document).on('input','#bsm-purchase-approval-search',function(){const el=this;clearTimeout(App.pas);App.pas=setTimeout(()=>{App.specialSearch=$(el).val();drawPurchasePendingApproval();},350);});
-$(document).on('submit','#bsm-form',function(e){e.preventDefault();if($(this).data('module')==='users')saveUser();else if($(this).data('module')==='requisition_approval')saveApproval();else if($(this).data('module')==='purchase_approval')savePurchaseApproval();else saveForm();});
+$(document).on('submit','#bsm-form',function(e){if($(this).data('module')==='purchase_order_edit')return;e.preventDefault();if($(this).data('module')==='users')saveUser();else if($(this).data('module')==='requisition_approval')saveApproval();else if($(this).data('module')==='purchase_approval')savePurchaseApproval();else saveForm();});
 $(document).on('change','#bsm-form[data-module="site_receipts"] select[name="dispatch_id"]',function(){fillSiteReceiptFromDispatch($(this).val());});
 $(document).on('change','#bsm-form[data-module="site_consumptions"] select[name="site_id"]',function(){refreshConsumptionItemOptions();});
 $(document).on('change','#bsm-lines-body select[name="item_id"]',function(){const $tr=$(this).closest('tr');autoSelectUnitFromItem($tr);syncPurchaseItemGst($tr);});
