@@ -1031,8 +1031,20 @@ $(document).on('click','.bsm-po-notes-view',function(event){
   dialog.querySelector('#bsm-po-notes-title').textContent='PO Notes'+(record.poNo?' – '+record.poNo:'');
   dialog.querySelector('.bsm-po-notes-content').textContent=record.notes;
   dialog.querySelectorAll('.bsm-po-notes-close').forEach(el=>el.addEventListener('click',()=>dialog.close()));
-  dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus({preventScroll:true});},{once:true});
-  document.body.appendChild(dialog);dialog.showModal();
+  // Centre within the PO workspace rather than the entire viewport including the sidebar.
+  const positionNotesDialog=()=>{
+    const vw=document.documentElement.clientWidth||window.innerWidth;
+    const rect=document.getElementById('bsm-content')?.getBoundingClientRect();
+    const left=rect&&rect.width>0?Math.max(0,Math.min(vw,rect.left)):0;
+    const right=rect&&rect.width>0?Math.max(left,Math.min(vw,rect.right)):vw;
+    const usable=right-left;
+    const center=usable>=160?(left+right)/2:vw/2;
+    const width=Math.max(0,Math.min(800,(usable>=160?usable:vw)-32));
+    Object.entries({position:'fixed',left:center+'px',top:'50%',right:'auto',bottom:'auto',margin:'0',transform:'translate(-50%, -50%)',width:width+'px','max-width':'calc(100vw - 32px)'}).forEach(([key,value])=>dialog.style.setProperty(key,value,'important'));
+  };
+  dialog.addEventListener('close',()=>{window.removeEventListener('resize',positionNotesDialog);dialog.remove();if(button.isConnected)button.focus({preventScroll:true});},{once:true});
+  document.body.appendChild(dialog);positionNotesDialog();dialog.showModal();
+  window.addEventListener('resize',positionNotesDialog);
 });
 async function loadPurchaseOrderMaster(exportAll=false){
   const pendingApproval=App.current==='pending_po_approval';
