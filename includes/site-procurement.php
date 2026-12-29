@@ -72,6 +72,14 @@ trait BSM_Site_Procurement {
             $all=$this->sp_requirements($site);$heads=[];foreach($all as $x){$id=(int)$x['requisition_id'];if(!isset($heads[$id]))$heads[$id]=['id'=>$id,'site_id'=>(int)$x['site_id'],'requisition_no'=>$x['requisition_no'],'requisition_date'=>$x['requisition_date'],'required_date'=>$x['required_date'],'site_name'=>$x['site_name'],'pending_items'=>0];$heads[$id]['pending_items']++;}
             $rows=$req?array_values(array_filter($all,fn($x)=>(int)$x['requisition_id']===$req)):[];
             $result=['rows'=>$rows,'requisitions'=>array_values($heads),'site_id'=>$site,'requisition_id'=>$req];
+            // The permitted site has already been validated by sp_requirements().
+            // Only the PO header lookup needs the default; PO edits stay independent.
+            if($site&&!$req){
+                global $wpdb;
+                $default=$wpdb->get_var($wpdb->prepare("SELECT default_po_notes FROM {$this->prefix}sites WHERE id=%d",$site));
+                if($wpdb->last_error)throw new Exception('Unable to load Default PO Notes. Please retry.');
+                $result['default_po_notes']=(string)($default??'');
+            }
         }catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
         wp_send_json_success($result);
     }

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.190
+ * Version: 0.0.191
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.190';
+    const VERSION = '0.0.191';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -240,6 +240,7 @@ final class BSM_Site_Management {
             $this->create_tables();
             $this->create_project_tracker_tables();
             $this->ensure_site_sections_column();
+            if (!$this->ensure_default_po_notes_column()) return;
             $this->ensure_boq_section_column(); $this->ensure_boq_item_section_column();
             // Legacy Section data is retained without Section migrations.
             $this->migrate_users_table();
@@ -436,11 +437,21 @@ final class BSM_Site_Management {
         return (bool) $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s", 'site_sections'));
     }
 
+    private function ensure_default_po_notes_column() {
+        global $wpdb;
+        $table = $this->prefix . 'sites';
+        if (!$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s", 'default_po_notes'))) {
+            $wpdb->query("ALTER TABLE `{$table}` ADD COLUMN `default_po_notes` TEXT NULL AFTER `remarks`");
+        }
+        return (bool)$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s", 'default_po_notes'));
+    }
+
     public function maybe_upgrade() {
         if (get_option('bsm_plugin_version') !== self::VERSION) {
             $this->create_tables();
             $this->create_project_tracker_tables();
             $this->ensure_site_sections_column();
+            if (!$this->ensure_default_po_notes_column()) return;
             $this->ensure_boq_section_column(); $this->ensure_boq_item_section_column();
             // Legacy Section data is retained without Section migrations.
             // Critical schema repair for sites upgraded from older builds where
@@ -1532,7 +1543,7 @@ final class BSM_Site_Management {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, customer_name VARCHAR(190) NOT NULL, contact_person VARCHAR(190), mobile VARCHAR(30), email VARCHAR(190), address TEXT, city VARCHAR(100), state_id BIGINT UNSIGNED NULL, state VARCHAR(100), pin_code VARCHAR(20), gstin VARCHAR(30), gst_type VARCHAR(30) NULL DEFAULT NULL, pan VARCHAR(20), status VARCHAR(20) DEFAULT 'active', created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), KEY customer_name(customer_name)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}sites (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, site_code VARCHAR(50), site_name VARCHAR(190) NOT NULL, customer_id BIGINT UNSIGNED NULL, site_location VARCHAR(255), site_sections TEXT NULL, address TEXT, city VARCHAR(100), state VARCHAR(100), site_manager_user_id BIGINT UNSIGNED NULL, site_supervisor_user_id BIGINT UNSIGNED NULL, start_date DATE NULL, expected_end_date DATE NULL, work_order_value DECIMAL(18,2) DEFAULT 0, status VARCHAR(30) DEFAULT 'active', remarks TEXT, created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY site_code(site_code), KEY customer_id(customer_id)
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, site_code VARCHAR(50), site_name VARCHAR(190) NOT NULL, customer_id BIGINT UNSIGNED NULL, site_location VARCHAR(255), site_sections TEXT NULL, address TEXT, city VARCHAR(100), state VARCHAR(100), site_manager_user_id BIGINT UNSIGNED NULL, site_supervisor_user_id BIGINT UNSIGNED NULL, start_date DATE NULL, expected_end_date DATE NULL, work_order_value DECIMAL(18,2) DEFAULT 0, status VARCHAR(30) DEFAULT 'active', remarks TEXT, default_po_notes TEXT NULL, created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY site_code(site_code), KEY customer_id(customer_id)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}vendors (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, vendor_name VARCHAR(190) NOT NULL, contact_person VARCHAR(190), mobile VARCHAR(30), email VARCHAR(190), address TEXT, city VARCHAR(100), state_id BIGINT UNSIGNED NULL, state VARCHAR(100), gstin VARCHAR(30), pan VARCHAR(20), bank_name VARCHAR(150), bank_account VARCHAR(80), ifsc VARCHAR(30), status VARCHAR(20) DEFAULT 'active', created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), KEY vendor_name(vendor_name)
@@ -3536,6 +3547,11 @@ final class BSM_Site_Management {
         if($key==='designations' && empty(trim((string)($data['designation_name']??'')))) wp_send_json_error(['message'=>'Designation Name is required']);
         if($key==='states' && empty(trim((string)($data['state_name']??'')))) wp_send_json_error(['message'=>'State Name is required']);
         if($key==='sites'){
+            if(array_key_exists('default_po_notes',$data)){
+                if(!$this->ensure_default_po_notes_column())wp_send_json_error(['message'=>'Unable to save Default PO Notes. Please retry.','field'=>'default_po_notes']);
+                try{$data['default_po_notes']=$this->sp_po_notes($data['default_po_notes']);}
+                catch(Throwable $e){wp_send_json_error(['message'=>'Default PO Notes must be text of 1,000 characters or fewer.','field'=>'default_po_notes']);}
+            }
             $normalize_site_name=static function($value){
                 $value=trim(preg_replace('/\s+/u',' ',sanitize_text_field((string)$value)));
                 return function_exists('mb_strtolower')?mb_strtolower($value,'UTF-8'):strtolower($value);
