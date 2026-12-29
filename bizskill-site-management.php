@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.192
+ * Version: 0.0.193
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.192';
+    const VERSION = '0.0.193';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -1002,8 +1002,26 @@ final class BSM_Site_Management {
         if($sigJpeg&&$sigW&&$sigH){
             $sigScale=min(120/$sigW,72/$sigH);
             $sw=$sigW*$sigScale;$sh=$sigH*$sigScale;
-            $c.=sprintf("q %.2f 0 0 %.2f %.2f %.2f cm /ImSign Do Q\n",$sw,$sh,108-$sw/2,$boxY+21);
-            $txt($c,36,$boxY+8,'Authorized Signatory',7,true,$theme);
+            $centerX=108;
+            $sigY=$y-12-$sh;
+            $sigX=$centerX-$sw/2;
+            // Display-only circular clipping for the currently supplied round seal.
+            // Never crop a replacement image; its saved pixels remain unchanged.
+            $clip=is_array($signatory??null)&&hash('crc32b',(string)($signatory['png']??''))==='7e227cf8';
+            if($clip){
+                $sigX=$centerX-$sw*.525;
+                $centerY=$sigY+$sh*.50;
+                $radius=$sh*.505;$k=$radius*.5522847498;
+                $c.=sprintf("q %.2f %.2f m %.2f %.2f %.2f %.2f %.2f %.2f c %.2f %.2f %.2f %.2f %.2f %.2f c %.2f %.2f %.2f %.2f %.2f %.2f c %.2f %.2f %.2f %.2f %.2f %.2f c h W n\n",
+                    $centerX+$radius,$centerY,
+                    $centerX+$radius,$centerY+$k,$centerX+$k,$centerY+$radius,$centerX,$centerY+$radius,
+                    $centerX-$k,$centerY+$radius,$centerX-$radius,$centerY+$k,$centerX-$radius,$centerY,
+                    $centerX-$radius,$centerY-$k,$centerX-$k,$centerY-$radius,$centerX,$centerY-$radius,
+                    $centerX+$k,$centerY-$radius,$centerX+$radius,$centerY-$k,$centerX+$radius,$centerY);
+            }
+            $c.=sprintf("q %.2f 0 0 %.2f %.2f %.2f cm /ImSign Do Q\n",$sw,$sh,$sigX,$sigY);
+            if($clip)$c.="Q\n";
+            $txt($c,$centerX-34.6,$sigY-10,'Authorized Signatory',7,true,$theme);
         }else{
             $txt($c,36,$boxY+50,'Authorized Signatory',7,true,$theme);$line($c,36,$boxY+12,180,$boxY+12,$theme,.6);
         }
