@@ -947,11 +947,13 @@ final class BSM_Site_Management {
         $rect($c,36,724,523,36,$theme,$theme,0);$txt($c,220,736,'PURCHASE ORDER',17,true,[1,1,1]);
 
         // PO details use the full printable width; Terms & Conditions are not shown on PO PDFs.
-        $rect($c,36,616,523,96,[0.985,0.992,1]);
-        $meta=[['PO No.',$h['po_no']??'-'],['Date',!empty($h['po_date'])?date('d/m/Y',strtotime($h['po_date'])):'-'],['Supplier',$h['vendor_name']??'-'],['Requisition',$h['requisition_no']??'-'],['Address',$h['vendor_address']??'-'],['GST No.',$h['vendor_gstin']??'-'],['Deliver At',trim(($h['site_name']??'').' / '.($h['site_location']??''))?:($h['warehouse_name']??'-')]];
+        $meta=[['PO No.',$h['po_no']??'-'],['Date',!empty($h['po_date'])?date('d/m/Y',strtotime($h['po_date'])):'-'],['Supplier',$h['vendor_name']??'-'],['Requisition',$h['requisition_no']??'-'],['GST No.',$h['vendor_gstin']??'-'],['Deliver At',trim(($h['site_name']??'').' / '.($h['site_location']??''))?:($h['warehouse_name']??'-')]];
+        if(trim((string)($h['vendor_address']??''))!=='')array_splice($meta,4,0,[['Address',$h['vendor_address']]]);
+        $metaHeight=12*count($meta)+12;
+        $rect($c,36,712-$metaHeight,523,$metaHeight,[0.985,0.992,1]);
         $y=696;foreach($meta as $i=>$mv){$txt($c,47,$y,$mv[0],7,true);$txt($c,105,$y,(string)$mv[1],7,false);$y-=12;}
         $noteHeader = $c;
-        $top=596;$headers=['Sl','Item','HSN','Qty','Unit','Rate','GST %','Amount'];$cols=[28,180,48,48,48,57,44,70];$tx=36;
+        $top=712-$metaHeight-20;$headers=['Sl','Item','HSN','Qty','Unit','Rate','GST %','Amount'];$cols=[28,180,48,48,48,57,44,70];$tx=36;
         $rect($c,36,$top-24,523,24,$theme,$theme,0);
         foreach($headers as $i=>$hh){$txt($c,$tx+4,$top-16,$hh,6.6,true,[1,1,1]);$tx+=$cols[$i];}
         $pageHeader=$c;$pages=[];$y=$top-24;$subtotal=0;$gstTotal=0;$missingGst=false;
