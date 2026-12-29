@@ -2069,8 +2069,23 @@ async function openForm(key,id=0,{showModal=true}={}){
   if(key==='material_dispatches'){positionDispatchPhoto();setupDispatchSource();}
   updateBankFieldVisibility($('#bsm-form'));
   if(key==='contractor_advances') setTimeout(loadContractorPaymentSummary,0);
-  if(showModal) $('#bsm-modal').fadeIn(100);
+  if(showModal) $('#bsm-modal').fadeIn(100,function(){
+    if(key==='sites')$('#bsm-form-fields textarea[name="default_po_notes"]').each(function(){resizeDefaultPoNotes(this);});
+  });
 }
+
+function resizeDefaultPoNotes(field){
+  if(!field||!field.getBoundingClientRect().width)return;
+  field.style.setProperty('box-sizing','border-box','important');
+  field.style.setProperty('max-height','none','important');
+  field.style.setProperty('overflow-y','hidden','important');
+  field.style.setProperty('height','auto','important');
+  const css=window.getComputedStyle(field);
+  const borders=(parseFloat(css.borderTopWidth)||0)+(parseFloat(css.borderBottomWidth)||0);
+  field.style.setProperty('height',Math.ceil(Math.max(72,field.scrollHeight+borders))+'px','important');
+}
+$(document).on('input','#bsm-form-fields textarea[name="default_po_notes"]',function(){resizeDefaultPoNotes(this);});
+$(window).on('resize',function(){$('#bsm-form-fields textarea[name="default_po_notes"]:visible').each(function(){resizeDefaultPoNotes(this);});});
 
 
 // All Item Master items are available. BOQ quantity is informative; requisition
