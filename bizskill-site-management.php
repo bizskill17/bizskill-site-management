@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.196
+ * Version: 0.0.197
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.196';
+    const VERSION = '0.0.197';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -1197,6 +1197,7 @@ final class BSM_Site_Management {
             'mobile'         => "VARCHAR(30) NULL AFTER `designation`",
             'assigned_sites' => "LONGTEXT NULL AFTER `mobile`",
             'allowed_views'  => "LONGTEXT NULL AFTER `assigned_sites`",
+            'action_permissions' => "LONGTEXT NULL AFTER `allowed_views`",
             'attendance_applicable' => "TINYINT(1) NOT NULL DEFAULT 0 AFTER `allowed_views`",
             'salary'                => "DECIMAL(18,2) NOT NULL DEFAULT 0 AFTER `attendance_applicable`",
             'salary_effective_date' => "DATE NULL AFTER `salary`",
@@ -1597,7 +1598,7 @@ final class BSM_Site_Management {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, company_name VARCHAR(190), address TEXT, city VARCHAR(100), state_id BIGINT UNSIGNED NULL, state VARCHAR(100), pin_code VARCHAR(20), gstin VARCHAR(30), gst_type VARCHAR(30) NOT NULL DEFAULT 'no_gst', pan VARCHAR(20), phone VARCHAR(30), email VARCHAR(190), logo_url LONGTEXT, upi_qr_url LONGTEXT, bank_account_holder VARCHAR(190), bank_name VARCHAR(190), bank_branch VARCHAR(190), bank_ifsc VARCHAR(60), bank_account_no VARCHAR(100), pdf_theme_color VARCHAR(20) NULL, financial_year_start DATE NULL, terms_conditions TEXT NULL, updated_at DATETIME NULL, PRIMARY KEY(id)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}users (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, wp_user_id BIGINT UNSIGNED NULL, user_id VARCHAR(60) NOT NULL, password_hash VARCHAR(255) NOT NULL, name VARCHAR(190) NOT NULL, email VARCHAR(190), role VARCHAR(80) NOT NULL DEFAULT 'bsm_site_supervisor', designation_id BIGINT UNSIGNED NULL, designation VARCHAR(150), mobile VARCHAR(30), assigned_sites LONGTEXT NULL, allowed_views LONGTEXT NULL, attendance_applicable TINYINT(1) NOT NULL DEFAULT 0, salary DECIMAL(18,2) NOT NULL DEFAULT 0, salary_effective_date DATE NULL, status VARCHAR(20) DEFAULT 'active', created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY user_id(user_id), UNIQUE KEY wp_user_id(wp_user_id), KEY email(email), KEY status(status)
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, wp_user_id BIGINT UNSIGNED NULL, user_id VARCHAR(60) NOT NULL, password_hash VARCHAR(255) NOT NULL, name VARCHAR(190) NOT NULL, email VARCHAR(190), role VARCHAR(80) NOT NULL DEFAULT 'bsm_site_supervisor', designation_id BIGINT UNSIGNED NULL, designation VARCHAR(150), mobile VARCHAR(30), assigned_sites LONGTEXT NULL, allowed_views LONGTEXT NULL, action_permissions LONGTEXT NULL, attendance_applicable TINYINT(1) NOT NULL DEFAULT 0, salary DECIMAL(18,2) NOT NULL DEFAULT 0, salary_effective_date DATE NULL, status VARCHAR(20) DEFAULT 'active', created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY user_id(user_id), UNIQUE KEY wp_user_id(wp_user_id), KEY email(email), KEY status(status)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}user_profiles (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, wp_user_id BIGINT UNSIGNED NOT NULL, designation VARCHAR(150), mobile VARCHAR(30), assigned_sites LONGTEXT NULL, allowed_views LONGTEXT NULL, attendance_applicable TINYINT(1) NOT NULL DEFAULT 0, salary DECIMAL(18,2) NOT NULL DEFAULT 0, salary_effective_date DATE NULL, status VARCHAR(20) DEFAULT 'active', created_at DATETIME, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY wp_user_id (wp_user_id)
@@ -1840,7 +1841,7 @@ final class BSM_Site_Management {
         wp_enqueue_script('bsm-boq-excel', $asset_url . 'boq-excel.js', ['bsm-jszip'], $excel_version, true);
         wp_enqueue_script('bsm-app', $asset_url . 'app.js', ['jquery','bsm-boq-excel'], $js_version, true);
         global $wpdb;
-        $plugin_user = is_user_logged_in() ? $wpdb->get_row($wpdb->prepare("SELECT id,role,assigned_sites,allowed_views FROM {$this->prefix}users WHERE wp_user_id=%d LIMIT 1", get_current_user_id()), ARRAY_A) : null;
+        $plugin_user = is_user_logged_in() ? $wpdb->get_row($wpdb->prepare("SELECT id,role,assigned_sites,allowed_views,action_permissions FROM {$this->prefix}users WHERE wp_user_id=%d LIMIT 1", get_current_user_id()), ARRAY_A) : null;
         $plugin_user_id = $plugin_user ? (int)$plugin_user['id'] : 0;
         $is_bsm_admin = is_user_logged_in() && (current_user_can('manage_options') || (($plugin_user['role'] ?? '') !== 'bsm_employee'));
         $assigned_sites = $plugin_user && !empty($plugin_user['assigned_sites']) ? json_decode($plugin_user['assigned_sites'], true) : [];
@@ -1854,7 +1855,9 @@ final class BSM_Site_Management {
             'nonce' => wp_create_nonce('bsm_nonce'),
             'loggedIn' => is_user_logged_in(),
             'notificationAdmin' => current_user_can('manage_options'),
+            'actionCatalog' => $this->action_catalog(),
             'currentUser' => is_user_logged_in() ? [
+                'action_permissions' => $this->permission_matrix($plugin_user??[]),
                 'id' => get_current_user_id(), 'plugin_id' => $plugin_user_id, 'name' => wp_get_current_user()->display_name,
                 'role' => implode(', ', wp_get_current_user()->roles),
                 'is_admin' => $is_bsm_admin,
@@ -1974,6 +1977,7 @@ final class BSM_Site_Management {
         check_ajax_referer('bsm_nonce', 'nonce');
         $this->scope_guard_request();
         if ($require_login && !is_user_logged_in()) wp_send_json_error(['message' => 'Please login.'], 401);
+        if(is_user_logged_in())$this->action_request_guard();
     }
 
     private function deny_employee_settings($key) {
@@ -1983,6 +1987,7 @@ final class BSM_Site_Management {
         global $wpdb;
         $user=$wpdb->get_row($wpdb->prepare("SELECT role,status,allowed_views FROM {$this->prefix}users WHERE wp_user_id=%d LIMIT 1",get_current_user_id()),ARRAY_A);
         if($user&&$user['status']==='active'&&($user['role']??'')!=='bsm_employee')return;
+        if($this->permission_matrix()!==null&&isset($this->action_catalog()[$key])&&$this->action_view_allowed($key))return;
         $allowed=json_decode($user['allowed_views']??'[]',true);
         if($user&&$user['status']==='active'&&$key==='vendors'&&is_array($allowed)&&in_array('vendors',$allowed,true)&&!in_array('vendors',$this->hidden_views(),true))return;
         wp_send_json_error(['message'=>'You do not have permission to manage this Master.'],403);
@@ -2048,7 +2053,7 @@ final class BSM_Site_Management {
     }
 
     private function requisition_creator_allowed() {
-        if($this->nt_admin())return true;
+        if($this->nt_admin()||$this->permission_matrix()!==null)return true;
         $actor=$this->requisition_actor();
         $allowed=json_decode($actor['allowed_views']??'[]',true);
         return ($actor['status']??'')==='active' && !preg_match('/\\b(?:purchase|procurement)\\s+manager\\b/i',$actor['designation']??'') && is_array($allowed) && in_array('requisition_form',$allowed,true) && !in_array('requisition_form',$this->hidden_views(),true);
@@ -2059,6 +2064,15 @@ final class BSM_Site_Management {
         $p=$this->prefix; $id=(int)$id;
         $out=['can_edit'=>true,'can_delete'=>true,'edit_message'=>'','delete_message'=>''];
         if(!$id) return $out;
+        if(!$this->nt_admin()&&$this->permission_matrix()!==null){
+            $view=$this->action_generic_view($key,'edit');
+            if($view){
+                $record=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$p}{$key} WHERE id=%d",$id),ARRAY_A);
+                foreach(['edit','delete'] as $verb)if(!$record||!$this->action_allowed($view,$verb,$key,$record)){
+                    $out['can_'.$verb]=false;$out[$verb.'_message']='You do not have permission to '.$verb.' this record.';
+                }
+            }
+        }
         $exists=function($sql,...$args) use ($wpdb){
             if($args) $sql=$wpdb->prepare($sql,$args);
             return (int)$wpdb->get_var($sql)>0;
@@ -2116,7 +2130,7 @@ final class BSM_Site_Management {
             case 'material_requisitions':
                 $row=$wpdb->get_row($wpdb->prepare("SELECT status,requested_by,site_id FROM {$p}material_requisitions WHERE id=%d",$id),ARRAY_A);
                 if(!$row){$lock_both('Requisition not found.');break;}
-                if(!$this->nt_admin()){
+                if(!$this->nt_admin()&&$this->permission_matrix()===null){
                     $actor=$this->requisition_actor();$scope=$this->employee_site_scope();
                     if(!$this->requisition_creator_allowed() || (int)($actor['id']??0)!==(int)$row['requested_by'] || ($scope&&!in_array((int)$row['site_id'],$scope,true))){$lock_both('Only the requisition creator or Admin can edit a pending requisition.');break;}
                 }
@@ -2627,7 +2641,7 @@ final class BSM_Site_Management {
         if($site){$where.=' AND b.site_id=%d';$args[]=$site;}
         $search=sanitize_text_field(wp_unslash($_POST['search']??''));if($search){$where.=' AND (b.boq_no LIKE %s OR b.boq_name LIKE %s OR s.site_name LIKE %s OR i.item_name LIKE %s)';$term='%'.$wpdb->esc_like($search).'%';array_push($args,$term,$term,$term,$term);}
         $this->ensure_boq_item_section_column();
-        $sql="SELECT b.id,b.boq_no,b.boq_date,b.site_id,bi.section,b.boq_name,b.remarks,s.site_name,bi.id boq_item_id,bi.item_id,i.item_name,u.unit_name,bi.boq_qty FROM {$p}boqs b JOIN {$p}boq_items bi ON bi.boq_id=b.id LEFT JOIN {$p}sites s ON s.id=b.site_id LEFT JOIN {$p}items i ON i.id=bi.item_id LEFT JOIN {$p}units u ON u.id=bi.unit_id WHERE $where ORDER BY b.id DESC,bi.id";
+        $sql="SELECT b.id,b.created_by,b.boq_no,b.boq_date,b.site_id,bi.section,b.boq_name,b.remarks,s.site_name,bi.id boq_item_id,bi.item_id,i.item_name,u.unit_name,bi.boq_qty FROM {$p}boqs b JOIN {$p}boq_items bi ON bi.boq_id=b.id LEFT JOIN {$p}sites s ON s.id=b.site_id LEFT JOIN {$p}items i ON i.id=bi.item_id LEFT JOIN {$p}units u ON u.id=bi.unit_id WHERE $where ORDER BY b.id DESC,bi.id";
         $rows=$wpdb->get_results($args?$wpdb->prepare($sql,$args):$sql,ARRAY_A);
         // Operational totals belong to the site/item, regardless of BOQ or section.
         $totals=[];
@@ -4177,6 +4191,7 @@ final class BSM_Site_Management {
             }
         }
         $row=$this->sanitize_row($m['table'],$data);
+        if($id&&!$this->nt_admin()&&$this->permission_matrix()!==null){unset($row['created_by'],$row['created_at']);}
         if($key==='items' && array_key_exists('_supplier_rates',$data)){
             $changes=$data['_supplier_rates'];
             if(!is_array($changes)||count($changes)>1000)wp_send_json_error(['message'=>'Invalid supplier rates.']);
@@ -6428,7 +6443,7 @@ final class BSM_Site_Management {
             elseif($has_designation){$parts[]="u.designation LIKE %s";$params[]=$needle;}
             $where=' WHERE ('.implode(' OR ',$parts).')';
         }
-        $sql = "SELECT u.id,u.wp_user_id,u.user_id,u.name,u.email,u.role,{$select_designation_id},{$designation_expr},u.mobile,u.assigned_sites,u.allowed_views,u.attendance_applicable,u.salary,u.salary_effective_date,u.status FROM `{$table}` u{$join}{$where} ORDER BY u.name,u.user_id";
+        $sql = "SELECT u.id,u.wp_user_id,u.user_id,u.name,u.email,u.role,{$select_designation_id},{$designation_expr},u.mobile,u.assigned_sites,u.allowed_views,u.action_permissions,u.attendance_applicable,u.salary,u.salary_effective_date,u.status FROM `{$table}` u{$join}{$where} ORDER BY u.name,u.user_id";
         if($params) $sql=$wpdb->prepare($sql,$params);
         $rows = $wpdb->get_results($sql, ARRAY_A);
 
@@ -6516,7 +6531,7 @@ final class BSM_Site_Management {
         if(!in_array($role,$allowed,true)) $role='bsm_employee';
         $assigned_sites=array_values(array_unique(array_filter(array_map('intval',(array)($d['assigned_sites']??[])))));
         $allowed_views=array_values(array_intersect(array_unique(array_filter(array_map('sanitize_key',(array)($d['allowed_views']??[])))),array_keys($this->app_pages())));
-        $allowed_views=array_values(array_diff($allowed_views,['pending_attendance_approval']));
+        $allowed_views=array_values(array_diff($allowed_views,['pending_attendance_approval','users','company_settings','notifications','view_settings','data_reset']));
         if($role==='administrator'){ $assigned_sites=[]; $allowed_views=[]; }
         if($role==='bsm_employee' && !$allowed_views) wp_send_json_error(['message'=>'Please allow at least one View for Employee.','field'=>'allowed_views']);
         if($raw_name==='') wp_send_json_error(['message'=>'Name is required','field'=>'name']);
@@ -6588,6 +6603,7 @@ final class BSM_Site_Management {
             'mobile'=>$mobile,
             'assigned_sites'=>wp_json_encode($assigned_sites),
             'allowed_views'=>wp_json_encode($allowed_views),
+            'action_permissions'=>$role==='administrator'?null:(array_key_exists('action_permissions',$d)?wp_json_encode($this->normalize_action_matrix($d['action_permissions'],$allowed_views)):($id?$wpdb->get_var($wpdb->prepare("SELECT action_permissions FROM {$table} WHERE id=%d",$id)):'[]')),
             'attendance_applicable'=>$attendance_applicable,
             'salary'=>$salary,
             'salary_effective_date'=>$salary_effective_date?:null,
