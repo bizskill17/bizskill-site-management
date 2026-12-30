@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.200
+ * Version: 0.0.201
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.200';
+    const VERSION = '0.0.201';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2666,30 +2666,77 @@ final class BSM_Site_Management {
         if(!$boq) wp_send_json_error(['message'=>'BOQ not found']);
         $this->boq_access((int)$boq['site_id']);
         $items=$wpdb->get_results($wpdb->prepare("SELECT bi.boq_qty,bi.section,i.item_name,u.unit_name FROM {$p}boq_items bi LEFT JOIN {$p}items i ON i.id=bi.item_id LEFT JOIN {$p}units u ON u.id=bi.unit_id WHERE bi.boq_id=%d ORDER BY bi.id",$id),ARRAY_A)?:[];
-        $esc=function($v){$v=(string)$v;$v=function_exists('iconv')?(@iconv('UTF-8','Windows-1252//TRANSLIT',$v)?:$v):$v;return str_replace(['\\','(',')'],['\\\\','\\(','\\)'],$v);};
-        $text=function(&$c,$x,$y,$value,$size=9,$bold=false)use($esc){$font=$bold?'F2':'F1';$c.="BT /$font $size Tf 1 0 0 1 $x $y Tm (".$esc($value).") Tj ET\n";};
-        $pages=[];$chunks=array_chunk($items,23);if(!$chunks)$chunks=[[]];
-        foreach($chunks as $pageIdx=>$chunk){
-            $c="0.08 0.20 0.38 rg\n";
-            $c.="0.06 0.29 0.56 rg\n36 749 523 38 re f\n1 1 1 rg\n";$text($c,260,763,'BOQ',17,true);
-            $c.="0 0 0 rg\n";
-            $text($c,36,724,'BOQ No.: '.($boq['boq_no']??''),9,true);
-            $text($c,335,724,'Date: '.(!empty($boq['boq_date'])?date('d/m/Y',strtotime($boq['boq_date'])):'-'),9);
-            $text($c,36,702,'Site: '.($boq['site_name']??'-'),9);
-            $text($c,36,688,'Prepared By: '.($boq['prepared_by_name']??'-'),9);
-            
-            $c.="0.06 0.29 0.56 rg\n36 665 523 26 re f\n1 1 1 rg\n";
-            foreach([[43,'Sl.'],[75,'Item'],[390,'Unit'],[474,'BOQ Qty']] as $h)$text($c,$h[0],674,$h[1],9,true);
-            $y=665;foreach($chunk as $i=>$r){$y-=24;
-                $c.="0.72 0.79 0.87 RG 0.4 w\n36 $y 523 24 re S\n0 0 0 rg\n";
-                $text($c,43,$y+8,(string)($pageIdx*23+$i+1),8);
-                $text($c,75,$y+8,substr((string)($r['item_name']??'-'),0,35),8);
-                $text($c,390,$y+8,substr((string)($r['unit_name']??'-'),0,12),8);
-                $text($c,474,$y+8,number_format((float)$r['boq_qty'],2,'.',''),8);
+        // Lay out in PDF points, from the actual encoded text widths instead of character limits.
+        $encode=static function($v){
+            $v=(string)$v;
+            $v=preg_replace('/[\r\n\t]+/',' ',$v);
+            $converted=function_exists('iconv')?@iconv('UTF-8','Windows-1252//TRANSLIT',$v):false;
+            if($converted!==false)$v=$converted;
+            return trim(preg_replace('/[\x00-\x1F\x7F]+/',' ',$v));
+        };
+        $esc=static function($v){return str_replace(['\\','(',')'],['\\\\','\\(','\\)'],$v);};
+        $text=static function(&$c,$x,$y,$value,$size=9,$bold=false)use($esc){$font=$bold?'F2':'F1';$c.="BT /$font $size Tf 1 0 0 1 $x $y Tm (".$esc($value).") Tj ET\n";};
+        $metrics=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+        $width=static function($s,$size,$bold=false)use($metrics){
+            $w=0;for($i=0,$n=strlen($s);$i<$n;$i++){$ch=ord($s[$i]);$w+=($ch>=32&&$ch<=126)?$metrics[$ch-32]:1000;}
+            return $w*$size/1000*($bold?1.15:1);
+        };
+        $wrap=static function($s,$max,$size,$bold=false)use($width){
+            $s=trim($s);if($s==='')return ['-'];
+            $lines=[];$line='';
+            foreach(preg_split('/ +/',$s,-1,PREG_SPLIT_NO_EMPTY) as $word){
+                $candidate=$line===''?$word:$line.' '.$word;
+                if($width($candidate,$size,$bold)<=$max){$line=$candidate;continue;}
+                if($line!==''){$lines[]=$line;$line='';}
+                if($width($word,$size,$bold)<=$max){$line=$word;continue;}
+                // Long unbroken values also wrap; no characters are removed.
+                for($i=0,$n=strlen($word);$i<$n;$i++){
+                    $candidate=$line.$word[$i];
+                    if($line!==''&&$width($candidate,$size,$bold)>$max){$lines[]=$line;$line='';}
+                    $line.=$word[$i];
+                }
             }
-            $text($c,470,34,'Page '.($pageIdx+1).' of '.count($chunks),8);
-            $pages[]=$c;
+            if($line!=='')$lines[]=$line;
+            return $lines?:['-'];
+        };
+        $header="0.06 0.29 0.56 rg\n36 749 523 38 re f\n1 1 1 rg\n";
+        $text($header,round((595-$width('BOQ',17,true))/2,2),763,'BOQ',17,true);
+        $header.="0 0 0 rg\n";
+        $y=724;
+        $no_lines=$wrap($encode('BOQ No.: '.($boq['boq_no']??'-')),280,9,true);
+        foreach($no_lines as $i=>$line)$text($header,36,$y-$i*12,$line,9,true);
+        $text($header,335,$y,$encode('Date: '.(!empty($boq['boq_date'])?date('d/m/Y',strtotime($boq['boq_date'])):'-')),9);
+        $y-=12*count($no_lines)+8;
+        foreach(['Site: '.($boq['site_name']??'-'),'Prepared By: '.($boq['prepared_by_name']??'-')] as $detail){
+            foreach($wrap($encode($detail),510,9) as $line){$text($header,36,$y,$line,9);$y-=12;}
+            $y-=4;
         }
+        // The header rectangle's TOP is below the final metadata baseline, with explicit clearance.
+        $header_top=$y-4;$header_bottom=$header_top-26;
+        $header.="0.06 0.29 0.56 rg\n36 $header_bottom 523 26 re f\n1 1 1 rg\n";
+        foreach([[43,'Sl.'],[75,'Item'],[390,'Unit'],[474,'BOQ Qty']] as $h)$text($header,$h[0],$header_bottom+9,$h[1],9,true);
+        $header.="0 0 0 rg\n";
+        $pages=[];$c=$header;$y=$header_bottom;$serial=0;
+        foreach($items as $r){
+            $item_lines=$wrap($encode($r['item_name']??'-'),305,8);
+            $unit_lines=$wrap($encode($r['unit_name']??'-'),74,8);
+            $h=max(24,13+11*max(count($item_lines),count($unit_lines)));
+            // Repeat the header, reserve the footer area, and keep every row intact.
+            if($y-$h<55&&$y<$header_bottom){$pages[]=$c;$c=$header;$y=$header_bottom;}
+            $bottom=$y-$h;
+            $c.="0.72 0.79 0.87 RG 0.4 w\n36 $bottom 523 $h re S\n0 0 0 rg\n";
+            $baseline=$y-15;
+            $text($c,43,$baseline,(string)(++$serial),8);
+            foreach($item_lines as $i=>$line)$text($c,75,$baseline-$i*11,$line,8);
+            foreach($unit_lines as $i=>$line)$text($c,390,$baseline-$i*11,$line,8);
+            $qty=number_format((float)$r['boq_qty'],2,'.','');
+            $text($c,round(549-$width($qty,8),2),$baseline,$qty,8);
+            $y=$bottom;
+        }
+        $pages[]=$c;
+        $total_pages=count($pages);
+        foreach($pages as $i=>&$page){$page.="0 0 0 rg\n";$text($page,470,34,'Page '.($i+1).' of '.$total_pages,8);}
+        unset($page);
         $count=count($pages);$fontRegular=3+$count*2;$fontBold=$fontRegular+1;
         $objs=["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [".implode(' ',array_map(fn($i)=>(3+$i*2).' 0 R',range(0,$count-1)))."] /Count $count >>"];
         foreach($pages as $i=>$c){$objPage=3+$i*2;$objContent=$objPage+1;
@@ -2697,8 +2744,8 @@ final class BSM_Site_Management {
             $objs[]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 $fontRegular 0 R /F2 $fontBold 0 R >> >> /Contents $objContent 0 R >>";
             $objs[]="<< /Length ".strlen($c)." >>\nstream\n$c\nendstream";
         }
-        $objs[]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-        $objs[]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>";
+        $objs[]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+        $objs[]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
         $pdf="%PDF-1.4\n";$offs=[0];foreach($objs as $i=>$obj){$offs[]=strlen($pdf);$pdf.=($i+1)." 0 obj\n$obj\nendobj\n";}
         $xref=strlen($pdf);$pdf.="xref\n0 ".(count($objs)+1)."\n0000000000 65535 f \n";
         for($i=1;$i<=count($objs);$i++)$pdf.=sprintf("%010d 00000 n \n",$offs[$i]);
