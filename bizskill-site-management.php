@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.195
+ * Version: 0.0.196
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.195';
+    const VERSION = '0.0.196';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2038,6 +2038,22 @@ final class BSM_Site_Management {
      * Masters that are already referenced cannot be deleted; they should be made Inactive.
      * Workflow transactions become immutable once a downstream transaction exists.
      */
+    private function requisition_actor() {
+        global $wpdb;
+        static $actor=null;
+        if($actor===null){
+            $actor=$wpdb->get_row($wpdb->prepare("SELECT u.id,u.status,u.allowed_views,COALESCE(d.designation_name,u.designation,'') designation FROM {$this->prefix}users u LEFT JOIN {$this->prefix}designations d ON d.id=u.designation_id WHERE u.wp_user_id=%d LIMIT 1",get_current_user_id()),ARRAY_A)?:[];
+        }
+        return $actor;
+    }
+
+    private function requisition_creator_allowed() {
+        if($this->nt_admin())return true;
+        $actor=$this->requisition_actor();
+        $allowed=json_decode($actor['allowed_views']??'[]',true);
+        return ($actor['status']??'')==='active' && !preg_match('/\\b(?:purchase|procurement)\\s+manager\\b/i',$actor['designation']??'') && is_array($allowed) && in_array('requisition_form',$allowed,true) && !in_array('requisition_form',$this->hidden_views(),true);
+    }
+
     private function record_guard($key, $id) {
         global $wpdb;
         $p=$this->prefix; $id=(int)$id;
@@ -2098,7 +2114,12 @@ final class BSM_Site_Management {
                 if($exists("SELECT COUNT(*) FROM {$p}site_expenses WHERE category_id=%d",$id)) $lock_delete('This Expense Category is already used in transactions and cannot be deleted. You can mark it Inactive instead.');
                 break;
             case 'material_requisitions':
-                $row=$wpdb->get_row($wpdb->prepare("SELECT status FROM {$p}material_requisitions WHERE id=%d",$id),ARRAY_A);
+                $row=$wpdb->get_row($wpdb->prepare("SELECT status,requested_by,site_id FROM {$p}material_requisitions WHERE id=%d",$id),ARRAY_A);
+                if(!$row){$lock_both('Requisition not found.');break;}
+                if(!$this->nt_admin()){
+                    $actor=$this->requisition_actor();$scope=$this->employee_site_scope();
+                    if(!$this->requisition_creator_allowed() || (int)($actor['id']??0)!==(int)$row['requested_by'] || ($scope&&!in_array((int)$row['site_id'],$scope,true))){$lock_both('Only the requisition creator or Admin can edit a pending requisition.');break;}
+                }
                 $has_dispatch=$exists("SELECT COUNT(*) FROM {$p}material_dispatches WHERE requisition_id=%d AND LOWER(COALESCE(status,''))<>'cancelled'",$id);
                 if($has_dispatch) $lock_both('This Requisition has already been dispatched and cannot be edited or deleted.');
                 elseif($row && !in_array(strtolower((string)$row['status']),['draft','submitted','pending_approval'],true)) $lock_both('This Requisition has already been processed and cannot be edited or deleted.');
@@ -2496,7 +2517,9 @@ final class BSM_Site_Management {
         global $wpdb;
         $site=(int)($_POST['site_id']??0);
         if(!$site) wp_send_json_success(['items'=>[]]);
-        $this->boq_access($site);
+        $this->sp_access(['requisition_form','material_requisitions']);
+        $this->enforce_employee_site_value($site);
+        $exclude=(int)($_POST['requisition_id']??0);
         $p=$this->prefix;
         $sql=$wpdb->prepare("SELECT bi.item_id, SUM(bi.boq_qty) boq_qty FROM {$p}boq_items bi INNER JOIN {$p}boqs b ON b.id=bi.boq_id WHERE b.site_id=%d GROUP BY bi.item_id ORDER BY bi.item_id",$site);
         $items=$wpdb->get_results($sql,ARRAY_A)?:[];
@@ -2506,13 +2529,14 @@ final class BSM_Site_Management {
         $already_sql=$wpdb->prepare("SELECT ri.item_id, SUM(GREATEST(0, COALESCE(ri.requested_qty,0)-COALESCE(ri.rejected_qty,0))) AS already_req_qty
             FROM {$p}material_requisition_items ri
             INNER JOIN {$p}material_requisitions r ON r.id=ri.requisition_id
-            WHERE r.site_id=%d AND LOWER(COALESCE(r.status,'')) NOT IN ('rejected','cancelled','canceled')
-            GROUP BY ri.item_id",$site);
+            WHERE r.site_id=%d AND r.id<>%d AND LOWER(COALESCE(r.status,'')) NOT IN ('rejected','cancelled','canceled')
+            GROUP BY ri.item_id",$site,$exclude);
         $already_rows=$wpdb->get_results($already_sql,ARRAY_A)?:[];
         $already_map=[];
         foreach($already_rows as $r) $already_map[(int)$r['item_id']]=(float)$r['already_req_qty'];
-        foreach($items as &$item) $item['already_req_qty']=$already_map[(int)$item['item_id']]??0;
+        $boq_ids=[];foreach($items as &$item){$item['already_req_qty']=$already_map[(int)$item['item_id']]??0;$boq_ids[(int)$item['item_id']]=true;}
         unset($item);
+        foreach($already_map as $item_id=>$qty)if(!isset($boq_ids[$item_id]))$items[]=['item_id'=>$item_id,'boq_qty'=>null,'already_req_qty'=>$qty];
         wp_send_json_success(['items'=>$items]);
     }
     public function ajax_boq_pdf() {
@@ -2622,6 +2646,7 @@ final class BSM_Site_Management {
         $this->verify_ajax(); global $wpdb;
         $key = sanitize_key($_POST['module'] ?? ''); $this->deny_employee_settings($key); $m=$this->module($key);
         if(!$m) wp_send_json_error(['message'=>'Invalid module']);
+        if($key==='material_requisitions')$this->sp_access(['material_requisitions']);
         $table=$this->prefix.$m['table']; $page=max(1,intval($_POST['page']??1)); $export_all=!empty($_POST['export_all']); $per=$export_all?0:20; $offset=$export_all?0:(($page-1)*20);
         $search=sanitize_text_field($_POST['search']??'');
 
@@ -3353,6 +3378,7 @@ final class BSM_Site_Management {
         $this->verify_ajax(); global $wpdb;
         $key=sanitize_key($_POST['module']??''); $this->deny_employee_settings($key); $id=intval($_POST['id']??0); $m=$this->module($key);
         if(!$m||!$id) wp_send_json_error(['message'=>'Invalid request']);
+        if($key==='material_requisitions')$this->sp_access(['material_requisitions']);
         $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->prefix}{$m['table']} WHERE id=%d",$id),ARRAY_A);
         if(!$row) wp_send_json_error(['message'=>'Record not found']);
         if(array_key_exists('site_id',$row)) $this->enforce_employee_site_value((int)$row['site_id']);
@@ -3375,7 +3401,17 @@ final class BSM_Site_Management {
             }
         }
         if(!empty($m['child'])){
-            if($key==='material_returns'){
+            if($key==='material_requisitions'){
+                $p=$this->prefix;$site=(int)$row['site_id'];
+                $row['site_name']=$wpdb->get_var($wpdb->prepare("SELECT site_name FROM {$p}sites WHERE id=%d",$site));
+                $row['requested_by_name']=$wpdb->get_var($wpdb->prepare("SELECT name FROM {$p}users WHERE id=%d",(int)$row['requested_by']));
+                $guard=$this->record_guard($key,$id);$row['_can_edit']=$guard['can_edit']?1:0;$row['_edit_message']=$guard['edit_message'];
+                $row['_items']=$wpdb->get_results($wpdb->prepare("SELECT ri.*,i.item_name,COALESCE(u.unit_name,mu.unit_name,'') unit_name,
+                    (SELECT SUM(bi.boq_qty) FROM {$p}boq_items bi JOIN {$p}boqs b ON b.id=bi.boq_id WHERE b.site_id=%d AND bi.item_id=ri.item_id) boq_qty,
+                    COALESCE((SELECT SUM(GREATEST(0,COALESCE(oi.requested_qty,0)-COALESCE(oi.rejected_qty,0))) FROM {$p}material_requisition_items oi JOIN {$p}material_requisitions r ON r.id=oi.requisition_id WHERE r.site_id=%d AND r.id<>%d AND oi.item_id=ri.item_id AND LOWER(COALESCE(r.status,'')) NOT IN ('rejected','cancelled','canceled')),0) already_req_qty
+                    FROM {$p}material_requisition_items ri LEFT JOIN {$p}items i ON i.id=ri.item_id LEFT JOIN {$p}units u ON u.id=ri.unit_id LEFT JOIN {$p}units mu ON mu.id=i.unit_id WHERE ri.requisition_id=%d ORDER BY ri.id",$site,$site,$id,$id),ARRAY_A);
+                if($row['_items']===null)wp_send_json_error(['message'=>'Unable to load requisition items.']);
+            } else if($key==='material_returns'){
                 $row['_items']=$wpdb->get_results($wpdb->prepare(
                     "SELECT mri.*,
                             COALESCE(NULLIF(mri.unit_id,0),i.unit_id) resolved_unit_id,
@@ -3448,6 +3484,10 @@ final class BSM_Site_Management {
         }
         $items=isset($data['_items']) && is_array($data['_items']) ? $data['_items'] : []; unset($data['_items']);
         $id=intval($data['id']??0); unset($data['id']);
+        if($key==='material_requisitions'){
+            $this->sp_access($id?['material_requisitions']:['requisition_form']);
+            if($id&&!$this->requisition_creator_allowed())wp_send_json_error(['message'=>'You have read-only access to requisitions.']);
+        }
         if($key==='material_requisitions' && $id){
             try{$req_lock=$this->ops_lock('site_procurement');}catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
             register_shutdown_function(function()use($wpdb,$req_lock){$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$req_lock));});
@@ -3876,13 +3916,13 @@ final class BSM_Site_Management {
                 if((string)$data[$f] < $today) wp_send_json_error(['message'=>$label.' cannot be before today','field'=>$f]);
             }
             if(empty($items)) wp_send_json_error(['message'=>'At least one Item is required']);
-            foreach($items as $it){
+            foreach($items as &$it){
                 if(empty($it['item_id'])) wp_send_json_error(['message'=>'Item is required']);
                 if(!isset($it['requested_qty']) || (float)$it['requested_qty']<=0) wp_send_json_error(['message'=>'Requested Qty must be greater than zero']);
                 if(empty($it['unit_id'])) wp_send_json_error(['message'=>'Unit is required']);
                 // Approved Qty is controlled only by Pending Approval view.
-                unset($it['approved_qty']);
-            }
+                unset($it['approved_qty'],$it['rejected_qty']);
+            }unset($it);
         }
         if($key==='site_receipts'){
             $this->migrate_site_receipt_items_table();
@@ -5203,6 +5243,7 @@ final class BSM_Site_Management {
             catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
             register_shutdown_function(function()use($wpdb,$rate_lock){$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$rate_lock));});
         }
+        if($key==='material_requisitions')$this->sp_access(['material_requisitions']);
         $g=$this->record_guard($key,$id);
         if(!$g['can_delete']) wp_send_json_error(['message'=>$g['delete_message']?:'This record is already in use and cannot be deleted.']);
         if ($key === 'material_requisitions') {
@@ -5212,6 +5253,7 @@ final class BSM_Site_Management {
                     $this->sp_write($wpdb->query('START TRANSACTION'));
                     $before = $this->procurement_snapshot('requisition', $id);
                     if (!$before) throw new Exception('Requisition not found.');
+                    $guard=$this->record_guard('material_requisitions',$id);if(!$guard['can_delete'])throw new Exception($guard['delete_message']);
                     $this->sp_site((int)$before['fields']['site_id']);
                     $linked = $wpdb->get_var($wpdb->prepare("SELECT po.id FROM {$this->prefix}purchase_orders po WHERE po.requisition_id=%d AND po.status NOT IN ('cancelled','rejected') LIMIT 1", $id));
                     if ($linked) throw new Exception('This Requisition has Purchase Orders and cannot be deleted.');
