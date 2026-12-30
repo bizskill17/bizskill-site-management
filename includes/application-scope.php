@@ -75,7 +75,10 @@ trait BSM_Application_Scope {
                 $stock=$this->sp_inventory_rows($id);$balances=[];foreach($stock as $r)$balances[$r['item_id']]=$r['balance'];
                 $items=$wpdb->get_results("SELECT id,minimum_stock FROM {$p}items WHERE status='active' AND minimum_stock>0",ARRAY_A)?:[];foreach($items as $i)if((float)($balances[$i['id']]??0)<(float)$i['minimum_stock'])$cards['low_stock']++;
             }
-            if(!$site)$cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P'",$date));
+            if(!$site){
+                if($this->nt_admin())$cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P'",$date));
+                else $cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance a JOIN {$p}users u ON u.id=a.user_id WHERE a.attendance_date=%s AND a.attendance_status='P' AND u.wp_user_id=%d AND u.status='active'",$date,get_current_user_id()));
+            }
             // Use the same row-level restrictions as the Time Sheet Master.
             $entries=$this->ops_time_rows(['from'=>$date,'to'=>$date,'site_id'=>$site],$this->ops_user());foreach($entries as $e)$cards['hours']+=(int)$e['minutes']/60;$cards['hours']=round($cards['hours'],2);
             $result=['date'=>$date,'sites'=>$sites,'cards'=>$cards];
