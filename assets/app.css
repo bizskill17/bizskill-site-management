@@ -3334,3 +3334,21 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 
 /* Individual user action permissions */
 .bsm-permission-views{overflow-x:auto}.bsm-permission-matrix{width:100%;border-collapse:collapse;table-layout:auto;font-size:13px}.bsm-permission-matrix th{background:#12365a;color:white;font-weight:600;text-align:center;padding:7px 8px;white-space:nowrap}.bsm-permission-matrix td{border-bottom:1px solid #dbe5f1;padding:5px 8px;text-align:center;vertical-align:middle}.bsm-permission-matrix th:first-child,.bsm-permission-matrix td:first-child{text-align:left;min-width:150px}.bsm-permission-matrix select{min-width:145px;font-size:12px;padding:5px 7px;min-height:30px}.bsm-permission-matrix input[type=checkbox]{margin:0;vertical-align:middle}.bsm-permission-na{color:#8c9aae}.bsm-permission-matrix tbody tr:nth-child(even){background:#f8faff}
+
+/* Compact user permission matrix: shared columns and one persistent heading. */
+#bsm-user-access .bsm-permissions-scroll{max-height:60vh;overflow:auto;padding:0;overscroll-behavior:contain;scrollbar-gutter:stable}
+#bsm-user-access .bsm-permission-matrix{table-layout:fixed!important;width:100%!important;min-width:670px!important;margin:0;border-collapse:separate!important;border-spacing:0!important}
+#bsm-user-access .bsm-permission-matrix thead{position:sticky;top:0;z-index:5}
+#bsm-user-access .bsm-permission-matrix thead th{position:sticky;top:0;z-index:5;padding:7px 5px!important;text-align:center;white-space:nowrap;font-size:12px!important}
+#bsm-user-access .bsm-permission-matrix th:first-child{text-align:left;padding-left:10px!important}
+#bsm-user-access .bsm-permission-matrix td{padding:3px 5px!important;text-align:center;vertical-align:middle;font-size:12px!important;line-height:1.2!important;height:29px}
+#bsm-user-access .bsm-permission-matrix .bsm-permission-action-row td:first-child{text-align:left;padding-left:10px!important;white-space:normal;overflow-wrap:anywhere}
+#bsm-user-access .bsm-permission-matrix .bsm-permission-action-row:nth-child(even){background:#f8faff}
+#bsm-user-access .bsm-permission-matrix .bsm-permission-group-row td{padding:0!important;background:#e6efff;height:auto;text-align:left}
+#bsm-user-access .bsm-permission-heading{padding:5px 10px;gap:6px}
+#bsm-user-access .bsm-permission-section{border:0;border-radius:0;margin:0;overflow:visible}
+#bsm-user-access .bsm-permission-views{overflow:visible}
+#bsm-user-access .bsm-permission-matrix td input[type=checkbox]{display:inline-block!important;vertical-align:middle;margin:0 auto!important;width:16px!important;height:16px!important;min-height:0!important;padding:0!important;cursor:pointer}
+#bsm-user-access .bsm-permission-matrix select.bsm-action-permission{display:block;width:100%!important;max-width:190px!important;min-width:0!important;height:29px!important;min-height:29px!important;padding:3px 5px!important;margin:0 auto!important;box-sizing:border-box;font-size:12px!important;line-height:1.1!important}
+#bsm-user-access .bsm-permission-matrix .bsm-action-permission:disabled{cursor:not-allowed;opacity:.55}
+@media(max-width:760px){#bsm-user-access .bsm-permissions-scroll{max-height:52vh}}
