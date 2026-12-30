@@ -78,7 +78,7 @@ trait BSM_Approved_Supplier_Rates {
                 if(!$vendor||isset($seen[$vendor]))throw new Exception('Select each supplier only once.');
                 $seen[$vendor]=true;
                 if(!empty($input['delete'])){
-                    if(!$this->nt_admin())throw new Exception('Only administrators can delete rates.');
+                    if(!$this->nt_admin()&&($this->permission_matrix()===null||!$this->action_allowed('approved_supplier_rates','delete')))throw new Exception('You do not have permission to delete rates.');
                     $old=$this->supplier_rate_current($id,$vendor);
                     if(!$old||$old['status']==='deleted'||(int)$old['id']!==(int)($input['expected_id']??0))throw new Exception('Rate changed. Reopen the item and retry.');
                     $data=array_intersect_key($old,array_flip(['item_id','vendor_id','unit_id','rate']));
@@ -87,6 +87,7 @@ trait BSM_Approved_Supplier_Rates {
                     $input['item_id']=$id;$input['vendor_id']=$vendor;
                     $validated=$this->supplier_rate_validate($input);
                     if((int)($input['expected_id']??0)!==$validated['expected_id'])throw new Exception('Rate already exists or has changed. Reopen the item and retry.');
+                    if(!$this->action_allowed('approved_supplier_rates',$validated['expected_id']?'edit':'add'))throw new Exception('You do not have permission to save this supplier rate.');
                     $this->supplier_rate_append($validated['data']);
                 }
             }
@@ -130,7 +131,7 @@ trait BSM_Approved_Supplier_Rates {
                 wp_send_json_success(['rows'=>$rows,'repairs'=>$repairs]);
             }
             if(!in_array($op,['save','delete','preview','import','repair'],true)) throw new Exception('Invalid operation.');
-            if(in_array($op,['delete','repair'],true)&&!$this->nt_admin()) wp_send_json_error(['message'=>'Only administrators can delete rates or repair supplier links.'],403);
+            if(($op==='repair'||($op==='delete'&&($this->permission_matrix()===null||!$this->action_allowed('approved_supplier_rates','delete'))))&&!$this->nt_admin()) wp_send_json_error(['message'=>'Only administrators can delete rates or repair supplier links.'],403);
             $raw=wp_unslash($_POST['rows']??'[]');
             if(!is_string($raw)||strlen($raw)>500000) throw new Exception('Invalid or oversized upload.');
             $inputs=json_decode($raw,true);
@@ -186,7 +187,7 @@ trait BSM_Approved_Supplier_Rates {
                             $parent_key=$mode==='supplier'?'vendor_id':'item_id';
                             if(count(array_unique(array_map(static fn($row)=>(int)$row['data'][$parent_key],$preview)))!==1) throw new Exception('Select one '.$mode.' per form.');
                         }
-                        foreach($preview as $row)$this->supplier_rate_append($row['data']);
+                        foreach($preview as $row){if(!$this->action_allowed('approved_supplier_rates',$row['expected_id']?'edit':'add'))throw new Exception('You do not have permission to save this rate.');$this->supplier_rate_append($row['data']);}
                         $this->sp_write($wpdb->query('COMMIT'));$result=['message'=>count($preview).' approved rate(s) saved.'];
                     }
                 }
