@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.194
+ * Version: 0.0.195
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.194';
+    const VERSION = '0.0.195';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -127,6 +127,8 @@ final class BSM_Site_Management {
         add_action('wp_ajax_bsm_office_attendance_day', [$this, 'ajax_office_attendance_day']);
         add_action('wp_ajax_bsm_office_attendance_save', [$this, 'ajax_office_attendance_save']);
         add_action('wp_ajax_bsm_office_attendance_master', [$this, 'ajax_office_attendance_master']);
+        add_action('wp_ajax_bsm_office_attendance_pending', [$this, 'ajax_office_attendance_pending']);
+        add_action('wp_ajax_bsm_office_attendance_decide', [$this, 'ajax_office_attendance_decide']);
         add_action('wp_ajax_bsm_monthly_salary', [$this, 'ajax_monthly_salary']);
         add_action('wp_ajax_bsm_allowance_submit', [$this, 'ajax_allowance_submit']);
         add_action('wp_ajax_bsm_allowance_list', [$this, 'ajax_allowance_list']);
@@ -384,6 +386,7 @@ final class BSM_Site_Management {
             'site_transfer_master' => ['Site-to-Site Transfer Master', 'site-transfer-master'],
             'office_daily_attendance' => ['Daily Attendance', 'office-daily-attendance'],
             'office_attendance_master' => ['Attendance Master', 'office-attendance-master'],
+            'pending_attendance_approval' => ['Pending Attendance Approval', 'pending-attendance-approval'],
             'office_monthly_salary' => ['Monthly Salary', 'office-monthly-salary'],
             'allowance_form' => ['Allowance Form', 'allowance-form'],
             'pending_allowance_approval' => ['Pending Allowance Approval', 'pending-allowance-approval'],
@@ -1234,6 +1237,9 @@ final class BSM_Site_Management {
         $required=[
             'image_url'=>"TEXT NULL AFTER `attendance_status`",
             'image_name'=>"VARCHAR(255) NULL AFTER `image_url`",
+            'approval_status'=>"VARCHAR(20) NOT NULL DEFAULT 'approved' AFTER `attendance_status`",
+            'decided_by'=>"BIGINT UNSIGNED NULL AFTER `approval_status`",
+            'decided_at'=>"DATETIME NULL AFTER `decided_by`",
         ];
         foreach($required as $name=>$ddl){
             if(!$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$table}` LIKE %s",$name))){
@@ -1618,7 +1624,7 @@ final class BSM_Site_Management {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, attendance_date DATE NOT NULL, site_id BIGINT UNSIGNED NOT NULL, contractor_id BIGINT UNSIGNED NOT NULL, no_of_labour INT UNSIGNED DEFAULT 0, remarks TEXT, created_by BIGINT UNSIGNED, created_at DATETIME, updated_by BIGINT UNSIGNED, updated_at DATETIME, PRIMARY KEY(id), UNIQUE KEY daily_contractor(attendance_date,site_id,contractor_id), KEY site_date(site_id,attendance_date)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}office_attendance (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, attendance_date DATE NOT NULL, user_id BIGINT UNSIGNED NOT NULL, attendance_status VARCHAR(1) NOT NULL DEFAULT 'P', image_url TEXT NULL, image_name VARCHAR(255) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY(id), UNIQUE KEY daily_user(attendance_date,user_id), KEY user_date(user_id,attendance_date), KEY attendance_date(attendance_date)
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, attendance_date DATE NOT NULL, user_id BIGINT UNSIGNED NOT NULL, attendance_status VARCHAR(1) NOT NULL DEFAULT 'P', approval_status VARCHAR(20) NOT NULL DEFAULT 'approved', decided_by BIGINT UNSIGNED NULL, decided_at DATETIME NULL, image_url TEXT NULL, image_name VARCHAR(255) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY(id), UNIQUE KEY daily_user(attendance_date,user_id), KEY user_date(user_id,attendance_date), KEY attendance_date(attendance_date)
         ) $c;";
         $sql[] = "CREATE TABLE {$p}user_salary_history (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, user_id BIGINT UNSIGNED NOT NULL, monthly_salary DECIMAL(18,2) NOT NULL DEFAULT 0, effective_date DATE NOT NULL, created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY(id), UNIQUE KEY user_effective(user_id,effective_date), KEY user_id(user_id), KEY effective_date(effective_date)
@@ -1841,6 +1847,7 @@ final class BSM_Site_Management {
         $allowed_views = $plugin_user && !empty($plugin_user['allowed_views']) ? json_decode($plugin_user['allowed_views'], true) : [];
         if (!is_array($assigned_sites)) $assigned_sites = [];
         if (!is_array($allowed_views)) $allowed_views = [];
+        if (!current_user_can('manage_options')) $allowed_views = array_values(array_diff($allowed_views,['pending_attendance_approval']));
         if (!$is_bsm_admin) $allowed_views = array_values(array_filter($allowed_views, static function($v){ return sanitize_key($v) !== 'company_settings'; }));
         wp_localize_script('bsm-app', 'BSM', [
             'ajax' => admin_url('admin-ajax.php'),
@@ -5948,7 +5955,7 @@ final class BSM_Site_Management {
         ];
 
         $office=[
-            'present'=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P'",$today)),
+            'present'=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P' AND approval_status='approved'",$today)),
             'absent'=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='A'",$today))
         ];
 
@@ -6467,6 +6474,7 @@ final class BSM_Site_Management {
         if(!in_array($role,$allowed,true)) $role='bsm_employee';
         $assigned_sites=array_values(array_unique(array_filter(array_map('intval',(array)($d['assigned_sites']??[])))));
         $allowed_views=array_values(array_intersect(array_unique(array_filter(array_map('sanitize_key',(array)($d['allowed_views']??[])))),array_keys($this->app_pages())));
+        $allowed_views=array_values(array_diff($allowed_views,['pending_attendance_approval']));
         if($role==='administrator'){ $assigned_sites=[]; $allowed_views=[]; }
         if($role==='bsm_employee' && !$allowed_views) wp_send_json_error(['message'=>'Please allow at least one View for Employee.','field'=>'allowed_views']);
         if($raw_name==='') wp_send_json_error(['message'=>'Name is required','field'=>'name']);
@@ -6917,7 +6925,7 @@ final class BSM_Site_Management {
         global $wpdb; $p=$this->prefix;
         $date=sanitize_text_field($_POST['date']??'');
         if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',$date)) $date=current_time('Y-m-d');
-        $base_select="SELECT u.id user_id,u.name,u.designation_id,COALESCE(d.designation_name,u.designation,'') designation,COALESCE(a.attendance_status,'') attendance_status";
+        $base_select="SELECT u.id user_id,u.name,u.designation_id,COALESCE(d.designation_name,u.designation,'') designation,COALESCE(a.attendance_status,'') attendance_status,COALESCE(a.id,0) attendance_id,COALESCE(a.approval_status,'') approval_status";
         $has_image_url=(bool)$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$p}office_attendance` LIKE %s",'image_url'));
         $has_image_name=(bool)$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM `{$p}office_attendance` LIKE %s",'image_name'));
         $base_select.=$has_image_url?",COALESCE(a.image_url,'') image_url":",'' image_url";
@@ -6958,10 +6966,11 @@ final class BSM_Site_Management {
         foreach($rows as $r){
             $user_id=(int)($r['user_id']??0); $st=strtoupper(sanitize_text_field($r['status']??''));
             if(!$user_id || !isset($eligible_set[$user_id])) continue;
-            if($this->ops_holiday_dates($user_id,$date,$date)) continue;
+            if($this->ops_holiday_dates($user_id,$date,$date)){if($self)wp_send_json_error(['message'=>'Attendance is not required on a holiday.'],400);continue;}
             if(!in_array($st,['P','A'],true)) wp_send_json_error(['message'=>'Please mark Present or Absent for every employee.']);
             $id=(int)$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}office_attendance WHERE attendance_date=%s AND user_id=%d LIMIT 1",$date,$user_id));
-            $data=['attendance_status'=>$st,'updated_at'=>$now];
+            if($self&&$id)wp_send_json_error(['message'=>'Attendance has already been submitted for this date.'],409);
+            $data=['attendance_status'=>$st,'approval_status'=>$st==='A'?'not_required':($self?'pending':'approved'),'decided_by'=>$self?null:$uid,'decided_at'=>$self?null:$now,'updated_at'=>$now];
             $file_key='attendance_image_'.$user_id;
             if(!empty($_FILES[$file_key]) && !empty($_FILES[$file_key]['name'])){
                 $file=$_FILES[$file_key];
@@ -6974,15 +6983,40 @@ final class BSM_Site_Management {
                 $data['image_url']=esc_url_raw($up['url']);
                 $data['image_name']=sanitize_file_name($file['name']);
             }
-            if($id){$wpdb->update($p.'office_attendance',$data,['id'=>$id]);}
-            else {$data['attendance_date']=$date;$data['user_id']=$user_id;$data['created_by']=$uid;$data['created_at']=$now;$wpdb->insert($p.'office_attendance',$data);}
+            if($id){$result=$wpdb->update($p.'office_attendance',$data,['id'=>$id]);}
+            else {$data['attendance_date']=$date;$data['user_id']=$user_id;$data['created_by']=$uid;$data['created_at']=$now;$result=$wpdb->insert($p.'office_attendance',$data);}
+            if($result===false){if($self&&$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}office_attendance WHERE attendance_date=%s AND user_id=%d",$date,$user_id)))wp_send_json_error(['message'=>'Attendance has already been submitted for this date.'],409);wp_send_json_error(['message'=>'Unable to save attendance. Please try again.'],500);}
             $saved++;
         }
-        wp_send_json_success(['message'=>'Attendance saved successfully','saved'=>$saved]);
+        if(!$saved)wp_send_json_error(['message'=>'No attendance records were saved.']);
+        wp_send_json_success(['message'=>$self&&$st==='P'?'Present submitted for admin approval.':'Attendance saved successfully','saved'=>$saved]);
+    }
+
+    public function ajax_office_attendance_pending(){
+        $this->verify_ajax();
+        if(!$this->nt_admin())wp_send_json_error(['message'=>'Only administrators may approve attendance.'],403);
+        $this->migrate_office_attendance_table();
+        global $wpdb;$p=$this->prefix;
+        $rows=$wpdb->get_results("SELECT a.id,a.attendance_date,u.name,COALESCE(d.designation_name,u.designation,'') designation,a.created_at FROM {$p}office_attendance a LEFT JOIN {$p}users u ON u.id=a.user_id LEFT JOIN {$p}designations d ON d.id=u.designation_id WHERE a.attendance_status='P' AND a.approval_status='pending' ORDER BY a.attendance_date DESC,u.name,a.id",ARRAY_A);
+        if($rows===null)wp_send_json_error(['message'=>'Unable to load pending attendance.'],500);
+        wp_send_json_success(['rows'=>$rows]);
+    }
+
+    public function ajax_office_attendance_decide(){
+        $this->verify_ajax();
+        if(!$this->nt_admin())wp_send_json_error(['message'=>'Only administrators may approve attendance.'],403);
+        $this->migrate_office_attendance_table();
+        global $wpdb;$id=(int)($_POST['id']??0);$decision=sanitize_key($_POST['decision']??'');
+        if(!$id||!in_array($decision,['approved','rejected'],true))wp_send_json_error(['message'=>'Invalid attendance decision.'],400);
+        $now=current_time('mysql');$result=$wpdb->update($this->prefix.'office_attendance',['approval_status'=>$decision,'decided_by'=>get_current_user_id(),'decided_at'=>$now,'updated_at'=>$now],['id'=>$id,'attendance_status'=>'P','approval_status'=>'pending']);
+        if($result===false)wp_send_json_error(['message'=>'Unable to save attendance decision.'],500);
+        if(!$result)wp_send_json_error(['message'=>'This attendance is no longer pending approval.'],409);
+        wp_send_json_success(['message'=>$decision==='approved'?'Attendance approved.':'Attendance rejected.']);
     }
 
     public function ajax_office_attendance_master(){
         $self=$this->office_attendance_scope('office_attendance_master');
+        $this->migrate_office_attendance_table();
         global $wpdb; $p=$this->prefix;
         $page=max(1,(int)($_POST['page']??1));$export_all=!empty($_POST['export_all']);$per=$export_all?0:20;$offset=$export_all?0:(($page-1)*20);
         $search=sanitize_text_field($_POST['search']??'');$date_from=sanitize_text_field($_POST['date_from']??'');$date_to=sanitize_text_field($_POST['date_to']??'');$user_id=(int)($_POST['user_id']??0);$status=strtoupper(sanitize_text_field($_POST['status']??''));
@@ -6995,7 +7029,7 @@ final class BSM_Site_Management {
         if($date_from){$where.=' AND a.attendance_date>=%s';$args[]=$date_from;} if($date_to){$where.=' AND a.attendance_date<=%s';$args[]=$date_to;} if($user_id){$where.=' AND a.user_id=%d';$args[]=$user_id;} if(in_array($status,['P','A','H'],true)){$where.=" AND ($holiday_status)=%s";$args[]=$status;}
         if($search!==''){$n='%'.$wpdb->esc_like($search).'%';$where.=" AND (u.name LIKE %s OR COALESCE(d.designation_name,u.designation,'') LIKE %s OR a.attendance_status LIKE %s)";$args[]=$n;$args[]=$n;$args[]=$n;}
         $from=" FROM {$p}office_attendance a INNER JOIN {$p}users u ON u.id=a.user_id LEFT JOIN {$p}designations d ON d.id=u.designation_id WHERE $where";
-        $count="SELECT COUNT(*) $from";$sql="SELECT a.id,a.attendance_date,a.user_id,u.name,COALESCE(d.designation_name,u.designation,'') designation,($holiday_status) attendance_status,COALESCE(a.image_url,'') image_url,COALESCE(a.image_name,'') image_name $from ORDER BY a.attendance_date DESC,u.name";
+        $count="SELECT COUNT(*) $from";$sql="SELECT a.id,a.attendance_date,a.user_id,u.name,COALESCE(d.designation_name,u.designation,'') designation,($holiday_status) attendance_status,a.approval_status,COALESCE(a.image_url,'') image_url,COALESCE(a.image_name,'') image_name $from ORDER BY a.attendance_date DESC,u.name";
         if(!$export_all)$sql.=$wpdb->prepare(' LIMIT %d OFFSET %d',$per,$offset); if($args){$count=$wpdb->prepare($count,$args);$sql=$wpdb->prepare($sql,$args);} $total=(int)$wpdb->get_var($count);$rows=$wpdb->get_results($sql,ARRAY_A);
         wp_send_json_success(['rows'=>$rows,'total'=>$total,'page'=>$page,'pages'=>$export_all?1:max(1,(int)ceil($total/20))]);
     }
@@ -7009,7 +7043,7 @@ final class BSM_Site_Management {
         $rows=[];
         foreach($users as $u){
             $uid=(int)$u['user_id'];
-            $atts=$wpdb->get_results($wpdb->prepare("SELECT attendance_date,attendance_status FROM {$p}office_attendance WHERE user_id=%d AND attendance_date BETWEEN %s AND %s ORDER BY attendance_date",$uid,$start,$end),ARRAY_A);
+            $atts=$wpdb->get_results($wpdb->prepare("SELECT attendance_date,attendance_status FROM {$p}office_attendance WHERE (attendance_status<>'P' OR approval_status='approved') AND user_id=%d AND attendance_date BETWEEN %s AND %s ORDER BY attendance_date",$uid,$start,$end),ARRAY_A);
             $holidays=$this->ops_holiday_dates($uid,$start,$end);
             $attendance_by_date=[];foreach($atts as $a)$attendance_by_date[$a['attendance_date']]=$a['attendance_status'];
             foreach($holidays as $hd=>$unused)if(!isset($attendance_by_date[$hd]))$atts[]=['attendance_date'=>$hd,'attendance_status'=>'H'];
