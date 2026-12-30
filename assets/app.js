@@ -3282,7 +3282,14 @@ function renderUserAccess(row={}){
   const siteRows=(App.options.sites||[]);
   const siteHtml=`<div class="bsm-access-sites"><span class="bsm-field-label">Site</span><div class="bsm-multiselect" id="bsm-user-sites"><div class="bsm-multiselect-control"><input type="text" class="bsm-multiselect-search" aria-label="Search and select Sites" placeholder="Search" autocomplete="off"><span>⌄</span></div><div class="bsm-multiselect-menu">${siteRows.map(s=>`<label class="bsm-multiselect-option"><input type="checkbox" value="${esc(s.id)}" ${selectedSites.has(String(s.id))?'checked':''}><span>${esc(s.label)}</span></label>`).join('')}</div><div class="bsm-multiselect-selected"></div></div></div>`;
   const groups=new Map();allUserViews().forEach(v=>{if(!groups.has(v.group))groups.set(v.group,[]);groups.get(v.group).push(v);});
-  const viewHtml=`<div class="bsm-permissions"><div class="bsm-permissions-title"><strong>User Permissions</strong><label class="bsm-permission-select"><input type="checkbox" class="bsm-permissions-all">Select All Views</label></div><div class="bsm-permissions-scroll">${[...groups].map(([group,views],i)=>`<section class="bsm-permission-section"><div class="bsm-permission-heading"><button type="button" class="bsm-permission-toggle" aria-expanded="true" aria-controls="bsm-permission-section-${i}"><span class="bsm-permission-chevron" aria-hidden="true">▾</span>${esc(group)} <small>(${views.length})</small></button><label class="bsm-permission-select"><input type="checkbox" class="bsm-permissions-group" aria-label="Select all ${esc(group)} views">Select All</label></div><div class="bsm-permission-views" id="bsm-permission-section-${i}"><table class="bsm-permission-matrix"><thead><tr><th>View Name</th><th>View</th><th>Add</th><th>Edit</th><th>Delete</th><th>Approve</th></tr></thead><tbody>${views.map(v=>`<tr class="bsm-permission-action-row" data-view="${esc(v.key)}"><td>${esc(v.label)}</td><td><input type="checkbox" aria-label="View ${esc(v.label)}" class="bsm-view-permission" value="${esc(v.key)}" ${allowed.has(v.key)?'checked':''}></td>${['add','edit','delete','approve'].map(a=>actionCell(v.key,a)).join('')}</tr>`).join('')}</tbody></table></div></section>`).join('')}</div></div>`;
+  const viewHtml=`<div class="bsm-permissions"><div class="bsm-permissions-title"><strong>User Permissions</strong><label class="bsm-permission-select"><input type="checkbox" class="bsm-permissions-all">Select All Views</label></div>
+  <div class="bsm-permissions-scroll" role="region" aria-label="User permissions by module" tabindex="0">
+  <table class="bsm-permission-matrix" aria-label="User permissions">
+    <colgroup><col style="width:37%"><col style="width:9%"><col style="width:9%"><col style="width:25%"><col style="width:10%"><col style="width:10%"></colgroup>
+    <thead><tr><th scope="col">View Name</th><th scope="col">View</th><th scope="col">Add</th><th scope="col">Edit</th><th scope="col">Delete</th><th scope="col">Approve</th></tr></thead>
+    ${[...groups].map(([group,views],i)=>`<tbody class="bsm-permission-section"><tr class="bsm-permission-group-row"><td colspan="6"><div class="bsm-permission-heading"><button type="button" class="bsm-permission-toggle" aria-expanded="true" aria-controls="${views.map((v,k)=>'bsm-permission-section-'+i+'-'+k).join(' ')}"><span class="bsm-permission-chevron" aria-hidden="true">▾</span>${esc(group)} <small>(${views.length})</small></button><label class="bsm-permission-select"><input type="checkbox" class="bsm-permissions-group" aria-label="Select all ${esc(group)} views">Select All</label></div></td></tr>
+    ${views.map((v,k)=>`<tr class="bsm-permission-action-row bsm-permission-views" id="bsm-permission-section-${i}-${k}" data-view="${esc(v.key)}"><td>${esc(v.label)}</td><td><input type="checkbox" aria-label="View ${esc(v.label)}" class="bsm-view-permission" value="${esc(v.key)}" ${allowed.has(v.key)?'checked':''}></td>${['add','edit','delete','approve'].map(a=>actionCell(v.key,a)).join('')}</tr>`).join('')}</tbody>`).join('')}
+  </table></div></div>`;
   $box.html(siteHtml+viewHtml).show();updateUserSiteChips();syncUserPermissionControls();
 
 }
@@ -4403,7 +4410,7 @@ function bsmOpenSearchable($wrap,preserveQuery=false){
 }
 function bsmEnhanceSelect(select){
   const $select=$(select);
-  if($select.hasClass('bsm-boq-unit'))return;
+  if($select.hasClass('bsm-boq-unit')||$select.hasClass('bsm-action-permission'))return;
   if($select.data('bsmSearchable') || $select.closest('.bsm-searchable-select').length) return;
   $select.data('bsmSearchable',true).addClass('bsm-native-select');
   const $wrap=$('<div class="bsm-searchable-select"><div class="bsm-select-control"><input type="text" class="bsm-select-search" autocomplete="off" placeholder="Select"><span class="bsm-select-arrow" aria-hidden="true">⌄</span></div><div class="bsm-select-menu"></div></div>');
