@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.201
+ * Version: 0.0.202
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.201';
+    const VERSION = '0.0.202';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2714,7 +2714,11 @@ final class BSM_Site_Management {
         // The header rectangle's TOP is below the final metadata baseline, with explicit clearance.
         $header_top=$y-4;$header_bottom=$header_top-26;
         $header.="0.06 0.29 0.56 rg\n36 $header_bottom 523 26 re f\n1 1 1 rg\n";
-        foreach([[43,'Sl.'],[75,'Item'],[390,'Unit'],[474,'BOQ Qty']] as $h)$text($header,$h[0],$header_bottom+9,$h[1],9,true);
+        foreach([[43,'Sl.'],[75,'Item'],[390,'Unit']] as $h)$text($header,$h[0],$header_bottom+9,$h[1],9,true);
+        // BOQ Qty uses the same right edge for the bold header and numeric values.
+        $qty_right=549;
+        $qty_header_width=9*(722+778+778+278+778+333+556)/1000; // Helvetica-Bold widths for "BOQ Qty".
+        $text($header,round($qty_right-$qty_header_width,2),$header_bottom+9,'BOQ Qty',9,true);
         $header.="0 0 0 rg\n";
         $pages=[];$c=$header;$y=$header_bottom;$serial=0;
         foreach($items as $r){
@@ -2730,7 +2734,7 @@ final class BSM_Site_Management {
             foreach($item_lines as $i=>$line)$text($c,75,$baseline-$i*11,$line,8);
             foreach($unit_lines as $i=>$line)$text($c,390,$baseline-$i*11,$line,8);
             $qty=number_format((float)$r['boq_qty'],2,'.','');
-            $text($c,round(549-$width($qty,8),2),$baseline,$qty,8);
+            $text($c,round($qty_right-$width($qty,8),2),$baseline,$qty,8);
             $y=$bottom;
         }
         $pages[]=$c;
