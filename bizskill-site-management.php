@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.198
+ * Version: 0.0.199
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.198';
+    const VERSION = '0.0.199';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2364,17 +2364,24 @@ final class BSM_Site_Management {
         $site=(int)($_POST['site_id']??0);
         if(!$site)wp_die('Select Site first');
         $this->boq_access($site);
-        $items=$wpdb->get_results("SELECT id,item_name FROM {$this->prefix}items ORDER BY item_name",ARRAY_A);
+        $items=$wpdb->get_results("SELECT i.id,i.item_name,u.unit_name FROM {$this->prefix}items i LEFT JOIN {$this->prefix}units u ON u.id=i.unit_id AND u.status='active' WHERE i.status='active' ORDER BY i.item_name",ARRAY_A);
         $tmp=wp_tempnam('boq-template.xlsx');$zip=new ZipArchive();if($zip->open($tmp,ZipArchive::OVERWRITE)!==true)wp_die('Could not create template');
         $xmlHeader='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
         $zip->addFromString('[Content_Types].xml',$xmlHeader.'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
         $zip->addFromString('_rels/.rels',$xmlHeader.'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
         $zip->addFromString('xl/_rels/workbook.xml.rels',$xmlHeader.'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>');
-        $zip->addFromString('xl/workbook.xml',$xmlHeader.'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="BOQ Upload" sheetId="1" r:id="rId1"/><sheet name="Item List" sheetId="2" state="hidden" r:id="rId2"/></sheets><definedNames><definedName name="BOQItemNames">&apos;Item List&apos;!$A$2:$A$'.max(2,count($items)+1).'</definedName></definedNames></workbook>');
-        $sheet=$xmlHeader.'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="45" customWidth="1"/><col min="2" max="2" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>BOQ Qty</t></is></c></row></sheetData><dataValidations count="2"><dataValidation type="list" allowBlank="1" showErrorMessage="0" error="Select an item from the list" sqref="A2:A1001"><formula1>BOQItemNames</formula1></dataValidation><dataValidation type="decimal" operator="greaterThan" allowBlank="1" showErrorMessage="1" error="Quantity must be greater than zero" sqref="B2:B1001"><formula1>0</formula1></dataValidation></dataValidations></worksheet>';
+        $zip->addFromString('xl/workbook.xml',$xmlHeader.'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="BOQ Upload" sheetId="1" r:id="rId1"/><sheet name="Item List" sheetId="2" state="hidden" r:id="rId2"/></sheets><definedNames><definedName name="BOQItemNames">&apos;Item List&apos;!$A$2:$A$'.max(2,count($items)+1).'</definedName></definedNames><calcPr calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/></workbook>');
+        $last=max(2,count($items)+1);$unit_rows='';
+        $names="'Item List'!\$A\$2:\$A\$".$last;$range="'Item List'!\$A\$2:\$B\$".$last;
+        for($r=2;$r<=1001;$r++){
+            $key='SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(A'.$r.',"~","~~"),"*","~*"),"?","~?")';
+            $formula='IF(A'.$r.'="","",IFERROR(IF(COUNTIF('.$names.',"="&'.$key.')=1,VLOOKUP('.$key.','.$range.',2,FALSE),""),""))';
+            $unit_rows.='<row r="'.$r.'"><c r="C'.$r.'" t="str"><f>'.$this->boq_xlsx_xml_escape($formula).'</f><v></v></c></row>';
+        }
+        $sheet=$xmlHeader.'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="45" customWidth="1"/><col min="2" max="2" width="20" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>BOQ Qty</t></is></c><c r="C1" t="inlineStr"><is><t>Unit</t></is></c></row>'.$unit_rows.'</sheetData><dataValidations count="2"><dataValidation type="list" allowBlank="1" showErrorMessage="0" error="Select an item from the list" sqref="A2:A1001"><formula1>BOQItemNames</formula1></dataValidation><dataValidation type="decimal" operator="greaterThan" allowBlank="1" showErrorMessage="1" error="Quantity must be greater than zero" sqref="B2:B1001"><formula1>0</formula1></dataValidation></dataValidations></worksheet>';
         $zip->addFromString('xl/worksheets/sheet1.xml',$sheet);
-        $list=$xmlHeader.'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row>';
-        foreach($items as $i=>$item){$row=$i+2;$name=$this->boq_xlsx_xml_escape($item['item_name']);$list.='<row r="'.$row.'"><c r="A'.$row.'" t="inlineStr"><is><t>'.$name.'</t></is></c></row>';}
+        $list=$xmlHeader.'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Unit</t></is></c></row>';
+        foreach($items as $i=>$item){$row=$i+2;$name=$this->boq_xlsx_xml_escape($item['item_name']);$unit=$this->boq_xlsx_xml_escape($item['unit_name']?:'Unit unavailable');$list.='<row r="'.$row.'"><c r="A'.$row.'" t="inlineStr"><is><t>'.$name.'</t></is></c><c r="B'.$row.'" t="inlineStr"><is><t>'.$unit.'</t></is></c></row>';}
         $list.='</sheetData></worksheet>';$zip->addFromString('xl/worksheets/sheet2.xml',$list);
         $zip->close();
         nocache_headers();header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');header('Content-Disposition: attachment; filename="BOQ-Upload-Template.xlsx"');header('Content-Length: '.filesize($tmp));readfile($tmp);unlink($tmp);exit;
