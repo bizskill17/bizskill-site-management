@@ -338,7 +338,7 @@ trait BSM_Notifications {
         return $last?(new DateTimeImmutable($last,new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d/m/Y g:iA'):'';
     }
     public function ajax_notifications(){
-        $this->verify_ajax();if(!$this->nt_admin())wp_send_json_error(['message'=>'Only Admin can manage notifications.'],403);
+        $this->verify_ajax();if(!$this->nt_admin()&&!($this->permission_matrix()!==null&&in_array(sanitize_key($_POST['op']??''),['approve_po','reject_po'],true)&&$this->action_allowed('pending_po_approval','approve')))wp_send_json_error(['message'=>'Only Admin can manage notifications.'],403);
         global $wpdb;$p=$this->prefix;$op=sanitize_key($_POST['op']??'get');$d=json_decode(wp_unslash($_POST['data']??'{}'),true);$d=is_array($d)?$d:[];
         try{
             if($op==='save'){
