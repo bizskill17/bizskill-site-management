@@ -3331,3 +3331,6 @@ html:has(body.bsm-blank-body),body.bsm-blank-body{max-width:100%;overflow-x:clip
 .bsm-app #asr-filter-strip .bsm-searchable-select{width:100%!important;min-width:0!important}
 .bsm-app #asr-action-toolbar{display:flex!important;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 16px}
 @media(max-width:760px){.bsm-app #asr-filter-strip>label{flex:1 1 42%}.bsm-app #asr-filter-strip>.bsm-search{flex:1 1 100%;min-width:0!important;max-width:none;width:100%}.bsm-app #asr-action-toolbar{padding:8px 10px;gap:7px}}
+
+/* Individual user action permissions */
+.bsm-permission-views{overflow-x:auto}.bsm-permission-matrix{width:100%;border-collapse:collapse;table-layout:auto;font-size:13px}.bsm-permission-matrix th{background:#12365a;color:white;font-weight:600;text-align:center;padding:7px 8px;white-space:nowrap}.bsm-permission-matrix td{border-bottom:1px solid #dbe5f1;padding:5px 8px;text-align:center;vertical-align:middle}.bsm-permission-matrix th:first-child,.bsm-permission-matrix td:first-child{text-align:left;min-width:150px}.bsm-permission-matrix select{min-width:145px;font-size:12px;padding:5px 7px;min-height:30px}.bsm-permission-matrix input[type=checkbox]{margin:0;vertical-align:middle}.bsm-permission-na{color:#8c9aae}.bsm-permission-matrix tbody tr:nth-child(even){background:#f8faff}
