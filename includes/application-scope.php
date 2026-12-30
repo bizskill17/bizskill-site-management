@@ -4,7 +4,7 @@ if (!defined('ABSPATH')) exit;
 /** The active application surface. Historical tables are never removed here. */
 trait BSM_Application_Scope {
     private function app_pages() {
-        $keep=['dashboard','sites','items','item_categories','units','vendors','labour_contractors','users','designations','gst_rates','states','holiday_list','boq_form','boq_master','boq_items','requisition_form','pending_requisition_approval','material_requisitions','material_requisition_item','pending_po_items','purchase_order_form','pending_po_approval','purchase_order_master','purchase_order_items_master','purchase_order_pending_receipt','purchase_form','purchase_register','purchase_items_register','pending_invoice_copy','site_inventory','site_opening_stock','labour_attendance','report_labour','office_daily_attendance','office_attendance_master','time_sheet','time_sheet_master','company_settings','notifications','view_settings','data_reset','site_expenses','daily_expense_summary','expense_categories'];
+        $keep=['dashboard','sites','items','item_categories','units','vendors','labour_contractors','users','designations','gst_rates','states','holiday_list','boq_form','boq_master','boq_items','requisition_form','pending_requisition_approval','material_requisitions','material_requisition_item','pending_po_items','purchase_order_form','pending_po_approval','purchase_order_master','purchase_order_items_master','purchase_order_pending_receipt','purchase_form','purchase_register','purchase_items_register','pending_invoice_copy','site_inventory','site_opening_stock','labour_attendance','report_labour','office_daily_attendance','office_attendance_master','pending_attendance_approval','time_sheet','time_sheet_master','company_settings','notifications','view_settings','data_reset','site_expenses','daily_expense_summary','expense_categories'];
         $pages=array_intersect_key($this->legacy_app_pages(),array_flip($keep));
         $pages['approved_supplier_rates']=['Approved Suppliers Rate','approved-supplier-rates'];
         $pages['purchase_order_form']=['Create PO','purchase-order-form'];
@@ -76,8 +76,9 @@ trait BSM_Application_Scope {
                 $items=$wpdb->get_results("SELECT id,minimum_stock FROM {$p}items WHERE status='active' AND minimum_stock>0",ARRAY_A)?:[];foreach($items as $i)if((float)($balances[$i['id']]??0)<(float)$i['minimum_stock'])$cards['low_stock']++;
             }
             if(!$site){
-                if($this->nt_admin())$cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P'",$date));
-                else $cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance a JOIN {$p}users u ON u.id=a.user_id WHERE a.attendance_date=%s AND a.attendance_status='P' AND u.wp_user_id=%d AND u.status='active'",$date,get_current_user_id()));
+                $this->migrate_office_attendance_table();
+                if($this->nt_admin())$cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance WHERE attendance_date=%s AND attendance_status='P' AND approval_status='approved'",$date));
+                else $cards['office_present']=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}office_attendance a JOIN {$p}users u ON u.id=a.user_id WHERE a.attendance_date=%s AND a.attendance_status='P' AND a.approval_status='approved' AND u.wp_user_id=%d AND u.status='active'",$date,get_current_user_id()));
             }
             // Use the same row-level restrictions as the Time Sheet Master.
             $entries=$this->ops_time_rows(['from'=>$date,'to'=>$date,'site_id'=>$site],$this->ops_user());foreach($entries as $e)$cards['hours']+=(int)$e['minutes']/60;$cards['hours']=round($cards['hours'],2);
