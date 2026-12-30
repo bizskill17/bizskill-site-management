@@ -394,7 +394,7 @@ function syncBoqRows(){
   $r.find('.bsm-boq-unit').html(`<option value="${esc(master?.unit_id||'')}">${esc(labelFor('units',master?.unit_id)||'—')}</option>`);
   let status=locked?'':master?'<span class="boq-status boq-matched">✓ Matched</span>':key?'<span class="boq-status boq-unresolved">'+(matches.length>1?'Multiple matches':'Not in Item Master')+'</span>':'';
   if(duplicate)status='<span class="boq-status boq-unresolved">Duplicate item</span>';
-  if(key&&!master&&!locked&&!duplicate){if(matches.length>1)status+=`<select class="boq-resolve" aria-label="Choose matching item"><option value="">Choose item</option>${matches.map(x=>`<option value="${esc(x.id)}">${esc(x.label)} · ${esc(labelFor('units',x.unit_id))} (#${esc(x.id)})</option>`).join('')}</select>`;else if(canManageMaster('items'))status+=' <button type="button" class="bsm-btn bsm-btn-small boq-add-master">+ Add Item</button>';}
+  if(key&&!master&&!locked&&!duplicate){if(matches.length>1)status+=`<select class="boq-resolve" aria-label="Choose matching item"><option value="">Choose item</option>${matches.map(x=>`<option value="${esc(x.id)}">${esc(x.label)} · ${esc(labelFor('units',x.unit_id))} (#${esc(x.id)})</option>`).join('')}</select>`;else if(canManageMaster('items')&&canAction('items','add'))status+=' <button type="button" class="bsm-btn bsm-btn-small boq-add-master">+ Add Item</button>';}
   $r.find('.boq-check').html(status);$name.attr('aria-invalid',!master||!!duplicate);const ok=master&&master.unit_id&&!duplicate&&Number.isFinite(qty)&&qty>0;$r.find('.bsm-boq-qty').attr('aria-invalid',!Number.isFinite(qty)||qty<=0);if(!ok)valid=false;
  });
  const missingPreparedBy=!$('#bsm-boq-prepared').val();
@@ -482,12 +482,43 @@ $(document).on('click','#bsm-boq-template',async function(){
  const $button=$(this).prop('disabled',true);try{if(!window.BSMExcel)throw Error('Excel tools could not load. Refresh this page and try again.');await ensureOptions(['items','units'],true);const units=new Map((App.options.units||[]).map(u=>[String(u.id),u.label]));const items=(App.options.items||[]).map(item=>({...item,unit_name:units.get(String(item.unit_id))||'Unit unavailable'}));const blob=await BSMExcel.template(items);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='BOQ-Upload-Template.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){showToast(e.message||'Unable to download the template.',true);}finally{$button.prop('disabled',false);}
 });
 $(document).on('click','#bsm-boq-upload',function(){if(!$('#bsm-boq-site').val())return showToast('Select a Site before uploading BOQ items.',true);$('#bsm-boq-upload-file').trigger('click');});
+function boqImportReview(plan){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.id='boq-import-review';
+  dialog.style.cssText='width:min(760px,calc(100vw - 32px));max-height:85vh;padding:20px;border:1px solid #b5c9e3;border-radius:12px;color:inherit;background:white;box-shadow:0 12px 36px #10254033';
+  const errors=plan.errors||[],items=plan.new_items||[],units=plan.new_units||[],blocked=errors.length>0;
+  const heading=blocked?'BOQ Upload — Resolve Issues':'Confirm New Masters';
+  const body=blocked?
+   '<p style="margin:8px 0 12px">Correct the following rows in Excel and upload again. No new master records have been saved.</p><div style="max-height:48vh;overflow:auto"><table class="bsm-table"><thead><tr><th>Excel Row</th><th>Item</th><th>Issue</th></tr></thead><tbody>'+errors.map(e=>'<tr><td>'+esc(e.row)+'</td><td>'+esc(e.item_name||'—')+'</td><td>'+esc(e.message)+'</td></tr>').join('')+'</tbody></table></div>':
+   '<p style="margin:8px 0 12px">'+esc(items.length)+' new item(s) and '+esc(units.length)+' new unit(s) will be saved in Masters. Existing items and units will not change.</p><div style="max-height:48vh;overflow:auto"><table class="bsm-table"><thead><tr><th>New Item</th><th>Unit</th><th>Unit Action</th></tr></thead><tbody>'+items.map(item=>'<tr><td>'+esc(item.item_name)+'</td><td>'+esc(item.unit_name)+'</td><td>'+(!item.unit_id?'Create new':'Use existing')+'</td></tr>').join('')+'</tbody></table></div><p style="font-size:12px;margin:12px 0 0">New items will use the existing Item Master defaults (GST 0%, minimum stock 0). Review and complete other details in Masters if needed. This creates Masters only; Save BOQ separately.</p>';
+  dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h3 style="margin:0">'+heading+'</h3><button type="button" class="bsm-btn" data-boq-cancel aria-label="Close">×</button></div>'+body+'<div class="bsm-form-actions" style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px"><button type="button" class="bsm-btn" data-boq-cancel>'+ (blocked?'Close':'Cancel')+'</button>'+(!blocked?'<button type="button" class="bsm-btn bsm-btn-primary" data-boq-confirm>Confirm &amp; Create Masters</button>':'')+'</div>';
+  const finish=(ok)=>{dialog.close();dialog.remove();resolve(ok);};
+  dialog.querySelectorAll('[data-boq-cancel]').forEach(el=>el.addEventListener('click',()=>finish(false)));
+  dialog.querySelector('[data-boq-confirm]')?.addEventListener('click',()=>finish(true));
+  dialog.addEventListener('cancel',e=>{e.preventDefault();finish(false);});
+  document.body.append(dialog);dialog.showModal();
+ });
+}
 $(document).on('change','#bsm-boq-upload-file',async function(){
- const file=this.files?.[0];if(!file)return;const $button=$('#bsm-boq-upload').prop('disabled',true),$save=$('#boq-save').prop('disabled',true);try{
+ const file=this.files?.[0];if(!file)return;const $button=$('#bsm-boq-upload').prop('disabled',true),$save=$('#boq-save').prop('disabled',true),$form=$('#bsm-boq-form');let created=false;
+ try{
   if(App.boqSiteLocked)throw Error('This BOQ is already used in requisitions. Add new rows instead.');if(!$('#bsm-boq-site').val())throw Error('Select Site first.');if(!window.BSMExcel)throw Error('Excel tools could not load. Refresh this page and try again.');
-  const rows=await BSMExcel.read(file),r=await ajax('bsm_boq_import',{site_id:$('#bsm-boq-site').val(),rows:JSON.stringify(rows)});if(!r.success)throw Error(r.data?.message||'Upload failed');
-  const items=r.data.items||[];$('#bsm-boq-rows').html(items.map(boqItemRow).join(''));syncBoqRows();showToast(items.length+' BOQ items loaded. Review them and click Save BOQ.');
- }catch(e){showToast(e.message||'Unable to upload the workbook.',true);}finally{this.value='';$button.prop('disabled',!!App.boqSiteLocked);syncBoqRows();}
+  const site=$('#bsm-boq-site').val(),id=$form.data('id')||0,rows=await BSMExcel.read(file),payload={site_id:site,id,rows:JSON.stringify(rows)};
+  let r=await ajax('bsm_boq_import',payload);if(!r.success)throw Error(r.data?.message||'Upload failed');
+  if(r.data.errors?.length){await boqImportReview(r.data);return;}
+  if(r.data.new_items?.length){
+   if(!await boqImportReview(r.data))return;
+   if(!document.body.contains($form[0])||String($('#bsm-boq-site').val())!==String(site))throw Error('BOQ form changed. Upload again.');
+   r=await ajax('bsm_boq_import',{...payload,confirm_token:r.data.confirm_token});if(!r.success)throw Error(r.data?.message||'Unable to create Masters.');
+   created=!!r.data.created_items;
+  }
+  const opts=await ajax('bsm_options',{types:'items,units'});
+  if(!opts.success||!Array.isArray(opts.data?.items)||!Array.isArray(opts.data?.units))throw Error('Unable to refresh Masters. Please upload again.');
+  Object.assign(App.options,opts.data);
+  if(!document.body.contains($form[0])||String($('#bsm-boq-site').val())!==String(site))throw Error('BOQ form changed. Upload again.');
+  const items=r.data.items||[];$('#bsm-boq-rows').html(items.map(boqItemRow).join(''));syncBoqRows();
+  showToast((created?r.data.created_items+' item(s), '+r.data.created_units+' unit(s) saved in Masters. ':'')+items.length+' BOQ items loaded. Review and click Save BOQ.');
+ }catch(e){showToast((created?'Masters were created. ':'')+(e.message||e.responseJSON?.data?.message||'Unable to upload the workbook.'),true);}finally{this.value='';$button.prop('disabled',!!App.boqSiteLocked);$save.prop('disabled',false);syncBoqRows();}
 });
 $(document).on('click','#bsm-boq-add',()=>{$('#bsm-boq-rows').append(boqItemRow());syncBoqRows();});
 $(document).on('click','.bsm-boq-remove',function(){if($(this).closest('tr').attr('data-locked')==='1')return;$(this).closest('tr').remove();syncBoqRows();});

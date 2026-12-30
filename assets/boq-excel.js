@@ -10,7 +10,7 @@ const nodes=(d,tag)=>Array.from(d.getElementsByTagNameNS('*',tag));
 async function template(items=[]){
  const zip=new (zipClass())();
  const last=Math.max(2,items.length+1),range="'Item List'!$A$2:$B$"+last,names="'Item List'!$A$2:$A$"+last;
- // The Unit column is for reference only; the importer still resolves Item Master IDs.
+ // Existing units auto-fill; overwrite the blank formula with a Unit for new items.
  const unitRows=Array.from({length:1000},(_,i)=>{
   const r=i+2,key='SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(A'+r+',"~","~~"),"*","~*"),"?","~?")';
   const formula='IF(A'+r+'="","",IFERROR(IF(COUNTIF('+names+',"="&'+key+')=1,VLOOKUP('+key+','+range+',2,FALSE),""),""))';
@@ -36,18 +36,20 @@ async function read(file,kind='boq'){
  const sharedRelation=nodes(relationships,'Relationship').find(x=>(x.getAttribute('Type')||'').endsWith('/sharedStrings'));
  const sharedPath=sharedRelation?new URL(sharedRelation.getAttribute('Target'),'https://workbook.invalid/xl/workbook.xml').pathname.slice(1):'xl/sharedStrings.xml';
  const sharedText=await text(sharedPath,false),shared=sharedText?nodes(doc(sharedText),'si').map(x=>nodes(x,'t').map(t=>t.textContent).join('')):[];
- const worksheet=doc(await text(path)),rows=[];let itemCol='A',qtyCol='B',header=false,rateCols=null;
+ const worksheet=doc(await text(path)),rows=[];let itemCol='A',qtyCol='B',unitCol=null,header=false,rateCols=null;
  for(const row of nodes(worksheet,'row')){
-  const cells={};let position=0;
-  for(const cell of Array.from(row.children).filter(x=>x.localName==='c')){const col=(cell.getAttribute('r')||String.fromCharCode(65+position)).replace(/\d/g,'');position++;const type=cell.getAttribute('t'),raw=nodes(cell,'v')[0]?.textContent||'';cells[col]=(type==='s'?(shared[Number(raw)]??''):type==='inlineStr'?nodes(cell,'t').map(x=>x.textContent).join(''):raw).trim();}
+  const cells={},formulaCols=new Set(),errorCols=new Set();let position=0;
+  for(const cell of Array.from(row.children).filter(x=>x.localName==='c')){const col=(cell.getAttribute('r')||String.fromCharCode(65+position)).replace(/\d/g,'');position++;const type=cell.getAttribute('t'),raw=nodes(cell,'v')[0]?.textContent||'';if(nodes(cell,'f').length)formulaCols.add(col);if(type==='e')errorCols.add(col);cells[col]=(type==='s'?(shared[Number(raw)]??''):type==='inlineStr'?nodes(cell,'t').map(x=>x.textContent).join(''):raw).trim();}
   if(!Object.values(cells).some(Boolean))continue;
   if(kind==='rates'){
    if(!rateCols){rateCols=rateColumns(Object.entries(cells));continue;}
    rows.push(rateRecord(rateCols,key=>cells[key]||''));if(rows.length>1000)throw Error('Maximum 1000 rows allowed.');continue;
   }
-  if(!header){const entries=Object.entries(cells),item=entries.find(([,v])=> (kind==='holiday'?/^(date|holiday date)$/i:/^(item|item name|material|material name)$/i).test(v)),qty=entries.find(([,v])=> (kind==='holiday'?/^(holiday|holiday name)$/i:/^(boq qty|boq quantity|quantity|qty)$/i).test(v));if(!item||!qty)throw Error(kind==='holiday'?'Use the Holiday template with Date and Holiday columns.':'Use the BOQ template with Item and BOQ Qty columns.');itemCol=item[0];qtyCol=qty[0];header=true;continue;}
+  if(!header){const entries=Object.entries(cells),item=entries.find(([,v])=> (kind==='holiday'?/^(date|holiday date)$/i:/^(item|item name|material|material name)$/i).test(v)),qty=entries.find(([,v])=> (kind==='holiday'?/^(holiday|holiday name)$/i:/^(boq qty|boq quantity|quantity|qty)$/i).test(v));if(!item||!qty)throw Error(kind==='holiday'?'Use the Holiday template with Date and Holiday columns.':'Use the BOQ template with Item and BOQ Qty columns.');itemCol=item[0];qtyCol=qty[0];if(kind==='boq')unitCol=entries.find(([,v])=>/^(unit|unit name|uom|unit of measure|unit \(auto\))$/i.test(v))?.[0]||null;header=true;continue;}
   const name=cells[itemCol]||'',quantity=cells[qtyCol]||'';if(!name&&!quantity)continue;
-  rows.push(kind==='holiday'?{holiday_date:holidayDate(name),holiday_name:quantity}:{item_name:name,boq_qty:quantity});if(rows.length>1000)throw Error('Maximum 1000 rows allowed.');
+  if(kind==='boq'&&unitCol&&errorCols.has(unitCol))throw Error('Row '+(row.getAttribute('r')||rows.length+2)+': Fix the Excel error in Unit.');
+  const unit=unitCol?cells[unitCol]||'':'';
+  rows.push(kind==='holiday'?{holiday_date:holidayDate(name),holiday_name:quantity}:{item_name:name,boq_qty:quantity,unit_name:formulaCols.has(unitCol)&&unit==='Unit unavailable'?'':unit,unit_is_formula:formulaCols.has(unitCol),excel_row:Number(row.getAttribute('r'))||rows.length+2});if(rows.length>1000)throw Error('Maximum 1000 rows allowed.');
  }
  if(!rows.length)throw Error('No filled rows found below the headings.');return rows;
 }

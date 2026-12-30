@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.199
+ * Version: 0.0.200
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.199';
+    const VERSION = '0.0.200';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -2356,7 +2356,7 @@ final class BSM_Site_Management {
     private function boq_used_items($site) {
         global $wpdb;return array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT DISTINCT d.item_id FROM {$this->prefix}material_requisition_items d JOIN {$this->prefix}material_requisitions h ON h.id=d.requisition_id WHERE h.site_id=%d AND h.status<>'cancelled'",$site))?:[]);
     }
-    private function boq_name_key($name) {$name=preg_replace('/\s+/u',' ',trim((string)$name));return function_exists('mb_strtolower')?mb_strtolower($name):strtolower($name);}
+    private function boq_name_key($name) {$name=trim(preg_replace('/[\s\p{Z}]+/u',' ',(string)$name));return function_exists('mb_strtolower')?mb_strtolower($name):strtolower($name);}
     private function boq_xlsx_xml_escape($v) { return htmlspecialchars((string)$v,ENT_XML1|ENT_QUOTES,'UTF-8'); }
     public function ajax_boq_template() {
         $this->boq_access(); global $wpdb;
@@ -2389,52 +2389,149 @@ final class BSM_Site_Management {
     public function ajax_boq_import() {
         $this->boq_access();global $wpdb;
         $site=(int)($_POST['site_id']??0);if(!$site)wp_send_json_error(['message'=>'Select Site first']);$this->boq_access($site);
-        if(isset($_POST['rows'])){
-            $raw=wp_unslash($_POST['rows']);if(!is_string($raw)||strlen($raw)>500000)wp_send_json_error(['message'=>'Invalid or oversized BOQ upload.']);
-            try{$out=$this->boq_validate_import_data(json_decode($raw,true));}catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
-            wp_send_json_success(['items'=>$out]);return;
+        $id=(int)($_POST['id']??0);
+        $this->action_require($id?'boq_master':'boq_form',$id?'edit':'add','boqs',$id);
+        if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->prefix}sites WHERE id=%d AND status='active'",$site)))wp_send_json_error(['message'=>'Select an active Site.']);
+        if($id){
+            $old_site=(int)$wpdb->get_var($wpdb->prepare("SELECT site_id FROM {$this->prefix}boqs WHERE id=%d",$id));
+            if(!$old_site)wp_send_json_error(['message'=>'BOQ not found.']);
+            $this->boq_access($old_site);
+            $used=$this->boq_used_items($old_site);
+            $current=array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT item_id FROM {$this->prefix}boq_items WHERE boq_id=%d",$id))?:[]);
+            if(array_intersect($used,$current))wp_send_json_error(['message'=>'This BOQ is already used in requisitions. Add new rows instead.']);
         }
-        if(empty($_FILES['file']['tmp_name'])||!is_uploaded_file($_FILES['file']['tmp_name']))wp_send_json_error(['message'=>'Choose an Excel template']);
-        $file=$_FILES['file'];if(($file['size']??0)>2*1024*1024)wp_send_json_error(['message'=>'File exceeds 2 MB']);
-        if(strtolower(pathinfo($file['name'],PATHINFO_EXTENSION))!=='xlsx')wp_send_json_error(['message'=>'Upload the .xlsx template']);
-        if(!class_exists('ZipArchive'))wp_send_json_error(['message'=>'ZIP extension required']);
-        $zip=new ZipArchive();if($zip->open($file['tmp_name'])!==true)wp_send_json_error(['message'=>'Invalid Excel workbook']);
-        $raw=$zip->getFromName('xl/worksheets/sheet1.xml');$shared=$zip->getFromName('xl/sharedStrings.xml');$zip->close();
-        try{$out=$this->boq_import_rows($raw,$shared);}catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
-        wp_send_json_success(['items'=>$out]);
+        try{
+            if(isset($_POST['rows'])){
+                $raw=wp_unslash($_POST['rows']);if(!is_string($raw)||strlen($raw)>1200000)throw new Exception('Invalid or oversized BOQ upload.');
+                $rows=json_decode($raw,true);
+            }else{
+                if(empty($_FILES['file']['tmp_name'])||!is_uploaded_file($_FILES['file']['tmp_name']))throw new Exception('Choose an Excel template.');
+                $file=$_FILES['file'];if(($file['size']??0)>2*1024*1024)throw new Exception('File exceeds 2 MB.');
+                if(strtolower(pathinfo($file['name'],PATHINFO_EXTENSION))!=='xlsx')throw new Exception('Upload the .xlsx template.');
+                if(!class_exists('ZipArchive'))throw new Exception('ZIP extension required.');
+                $zip=new ZipArchive();if($zip->open($file['tmp_name'])!==true)throw new Exception('Invalid Excel workbook.');
+                $raw=$zip->getFromName('xl/worksheets/sheet1.xml');$shared=$zip->getFromName('xl/sharedStrings.xml');$zip->close();
+                $rows=$this->boq_import_rows($raw,$shared);
+            }
+            $token=sanitize_text_field(wp_unslash($_POST['confirm_token']??''));
+            if($token===''){
+                $result=$this->boq_validate_import_data($rows);
+                $result['confirm_token']=$this->boq_import_token($result,$site,$id);
+            }else{
+                $result=$this->boq_confirm_import_masters($rows,$site,$id,$token);
+            }
+        }catch(Throwable $e){wp_send_json_error(['message'=>$e->getMessage()]);}
+        wp_send_json_success($result);
+    }
+    private function boq_master_add_allowed($key) {
+        // Legacy accounts without explicit permissions may only bulk-create as Admin.
+        return $this->nt_admin()||($this->permission_matrix()!==null&&$this->action_view_allowed($key)&&$this->action_allowed($key,'add'));
+    }
+    private function boq_import_token($result,$site,$id) {
+        return wp_hash(wp_json_encode([$site,$id,get_current_user_id(),$result]));
     }
     private function boq_validate_import_data($rows) {
         global $wpdb;if(!is_array($rows)||!count($rows)||count($rows)>1000)throw new Exception('Enter between 1 and 1000 BOQ items.');
-        $lookup=[];foreach($wpdb->get_results("SELECT id,item_name FROM {$this->prefix}items WHERE status='active'",ARRAY_A)?:[] as $m)$lookup[$this->boq_name_key($m['item_name'])][]=$m;
-        $out=[];foreach($rows as $i=>$row){
-            if(!is_array($row)||!is_scalar($row['item_name']??null)||!is_scalar($row['boq_qty']??null))throw new Exception('Row '.($i+2).': Invalid item or quantity.');
-            $name=sanitize_text_field($row['item_name']);$qty=trim((string)$row['boq_qty']);
-            if($name==='')throw new Exception('Row '.($i+2).': Enter Item Name.');
-            if($qty===''||!is_numeric($qty)||!is_finite((float)$qty)||(float)$qty<=0)throw new Exception('Row '.($i+2).': Enter a quantity greater than zero.');
-            $matches=$lookup[$this->boq_name_key($name)]??[];$out[]=['item_id'=>count($matches)===1?(int)$matches[0]['id']:0,'item_name'=>$name,'boq_qty'=>(float)$qty];
-        }return $out;
+        $lookup=[];$unit_lookup=[];$unit_ids=[];
+        $masters=$wpdb->get_results("SELECT id,item_name,unit_id,status FROM {$this->prefix}items ORDER BY id",ARRAY_A);
+        if($wpdb->last_error)throw new Exception('Unable to read Item Master.');
+        $units=$wpdb->get_results("SELECT id,unit_name,status FROM {$this->prefix}units ORDER BY id",ARRAY_A);
+        if($wpdb->last_error)throw new Exception('Unable to read Unit Master.');
+        foreach((array)$masters as $m)$lookup[$this->boq_name_key($m['item_name'])][]=$m;
+        foreach((array)$units as $u){$unit_lookup[$this->boq_name_key($u['unit_name'])][]=$u;$unit_ids[(int)$u['id']]=$u;}
+        $may_add_items=$this->boq_master_add_allowed('items');$may_add_units=$this->boq_master_add_allowed('units');
+        $out=[];$errors=[];$new_items=[];$new_units=[];$seen=[];
+        foreach(array_values($rows) as $i=>$row){
+            $line=is_array($row)&&!empty($row['excel_row'])&&(int)$row['excel_row']>=2?min(1048576,(int)$row['excel_row']):$i+2;
+            if(!is_array($row)||!is_scalar($row['item_name']??null)||!is_scalar($row['boq_qty']??null)||!is_scalar($row['unit_name']??''))throw new Exception('Row '.$line.': Invalid item, quantity or unit.');
+            $name=trim(preg_replace('/[\s\p{Z}]+/u',' ',sanitize_text_field((string)$row['item_name'])));
+            $unit=trim(preg_replace('/[\s\p{Z}]+/u',' ',sanitize_text_field((string)($row['unit_name']??''))));
+            $qty=trim((string)$row['boq_qty']);$key=$this->boq_name_key($name);$ukey=$this->boq_name_key($unit);
+            $matches=$lookup[$key]??[];$issue='';$id=0;$resolved_unit=$unit;
+            $nlen=function_exists('mb_strlen')?mb_strlen($name,'UTF-8'):strlen($name);
+            $ulen=function_exists('mb_strlen')?mb_strlen($unit,'UTF-8'):strlen($unit);
+            if($name===''||$nlen>190)$issue='Enter an Item Name (maximum 190 characters).';
+            elseif($qty===''||!is_numeric($qty)||!is_finite((float)$qty)||(float)$qty<=0||(float)$qty>=10000000000000000)$issue='Enter a valid quantity greater than zero.';
+            elseif($ulen>100)$issue='Unit must be 100 characters or fewer.';
+            elseif(isset($seen[$key]))$issue='Duplicate item in Excel (also row '.$seen[$key].'). Combine quantities before uploading.';
+            elseif(count($matches)>1)$issue='Multiple matching Item Master records. Resolve the duplicate in Masters.';
+            elseif(count($matches)===1){
+                $m=$matches[0];$id=(int)$m['id'];$u=$unit_ids[(int)$m['unit_id']]??null;
+                if($m['status']!=='active')$issue='Item is inactive. Restore it in Item Master.';
+                elseif(!$u||$u['status']!=='active')$issue='Item has no active Unit. Correct it in Item Master.';
+                else{$resolved_unit=$u['unit_name'];if($unit!==''&&$ukey!==$this->boq_name_key($resolved_unit))$issue='Unit mismatch: Excel = '.$unit.'; Item Master = '.$resolved_unit.'. Correct the Excel file.';}
+            }else{
+                $um=$unit_lookup[$ukey]??[];
+                if($unit===''||!empty($row['unit_is_formula']))$issue='New item: type the Unit in Excel (replace the formula).';
+                elseif(!$may_add_items)$issue='You do not have permission to add Items in Masters.';
+                elseif(count($um)>1)$issue='Multiple matching Units in Master. Resolve the duplicate.';
+                elseif(count($um)===1&&$um[0]['status']!=='active')$issue='Unit is inactive. Restore it in Unit Master.';
+                elseif(!$um&&!$may_add_units)$issue='You do not have permission to add Units in Masters.';
+                else{
+                    if($um){$resolved_unit=$um[0]['unit_name'];$uid=(int)$um[0]['id'];}
+                    else{$uid=0;if(!isset($new_units[$ukey]))$new_units[$ukey]=$unit;$resolved_unit=$new_units[$ukey];}
+                    $new_items[]=['item_name'=>$name,'unit_name'=>$resolved_unit,'unit_id'=>$uid];
+                }
+            }
+            if($key!=='')$seen[$key]=$seen[$key]??$line;
+            if($issue!=='')$errors[]=['row'=>$line,'item_name'=>$name,'unit_name'=>$unit,'message'=>$issue];
+            $out[]=['item_id'=>$id,'item_name'=>$name,'boq_qty'=>is_numeric($qty)&&is_finite((float)$qty)?(float)$qty:0,'unit_name'=>$resolved_unit];
+        }
+        return ['items'=>$out,'errors'=>$errors,'new_items'=>$new_items,'new_units'=>array_values($new_units)];
+    }
+    private function boq_confirm_import_masters($rows,$site,$id,$token) {
+        global $wpdb;$locks=[];$transaction=false;
+        try{
+            $locks[]=$this->ops_lock('item_names');$locks[]=$this->ops_lock('unit_names');
+            if($wpdb->query('START TRANSACTION')===false)throw new Exception('Unable to start Master creation.');
+            $transaction=true;
+            $plan=$this->boq_validate_import_data($rows);
+            if($plan['errors']||!hash_equals($this->boq_import_token($plan,$site,$id),$token))throw new Exception('Master data changed. Upload the Excel file again to review the updated records.');
+            if(!$plan['new_items'])throw new Exception('No new Masters to create.');
+            $new_unit_ids=[];$new_item_ids=[];
+            foreach($plan['new_units'] as $name){
+                if(!$this->boq_master_add_allowed('units'))throw new Exception('You do not have permission to add Units.');
+                if(!$wpdb->insert($this->prefix.'units',['unit_name'=>$name,'status'=>'active']))throw new Exception('Could not create Unit '.$name.'. No new Masters were saved.');
+                $new_unit_ids[$this->boq_name_key($name)]=(int)$wpdb->insert_id;
+            }
+            foreach($plan['new_items'] as $item){
+                if(!$this->boq_master_add_allowed('items'))throw new Exception('You do not have permission to add Items.');
+                $uid=$item['unit_id']?:($new_unit_ids[$this->boq_name_key($item['unit_name'])]??0);
+                if(!$uid||!$wpdb->insert($this->prefix.'items',['item_name'=>$item['item_name'],'unit_id'=>$uid,'status'=>'active','gst_rate'=>0,'minimum_stock'=>0]))throw new Exception('Could not create Item '.$item['item_name'].'. No new Masters were saved.');
+                $new_item_ids[$this->boq_name_key($item['item_name'])]=(int)$wpdb->insert_id;
+            }
+            foreach($plan['items'] as &$item){if(!$item['item_id'])$item['item_id']=$new_item_ids[$this->boq_name_key($item['item_name'])];}unset($item);
+            if($wpdb->query('COMMIT')===false)throw new Exception('Could not commit Master records.');
+            $transaction=false;
+            $plan['created_items']=count($new_item_ids);$plan['created_units']=count($new_unit_ids);
+            return $plan;
+        }finally{
+            if($transaction)$wpdb->query('ROLLBACK');
+            foreach(array_reverse($locks) as $lock)$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+        }
     }
     private function boq_import_rows($raw,$shared=false) {
-        global $wpdb;
-        if($raw===false||strlen($raw)>2500000)throw new Exception('Invalid or oversized worksheet');
-        libxml_use_internal_errors(true);$xml=simplexml_load_string($raw);if(!$xml)throw new Exception('Could not read worksheet');
+        if($raw===false||strlen($raw)>2500000)throw new Exception('Invalid or oversized worksheet.');
+        libxml_use_internal_errors(true);$xml=simplexml_load_string($raw);if(!$xml)throw new Exception('Could not read worksheet.');
         $ss=[];if($shared){$sx=simplexml_load_string($shared);if($sx){foreach($sx->si as $si){$v=(string)$si->t;foreach($si->r as $r)$v.=(string)$r->t;$ss[]=$v;}}}
-        $lookup=[];$masters=$wpdb->get_results("SELECT id,item_name FROM {$this->prefix}items",ARRAY_A);
-        foreach($masters as $m)$lookup[$this->boq_name_key($m['item_name'])][]=$m;
-        $out=[];$errors=[];$used=[];
-        foreach($xml->sheetData->row as $row){$n=(int)$row['r'];if($n===1)continue;if($n>1001){$errors[]='Maximum 1000 items allowed';break;}$values=['A'=>'','B'=>''];
-            foreach($row->c as $c){$col=preg_replace('/[0-9]/','',(string)$c['r']);if(!isset($values[$col]))continue;$v=(string)$c->v;if((string)$c['t']==='s')$v=$ss[(int)$v]??'';elseif((string)$c['t']==='inlineStr'){$v=(string)$c->is->t;foreach($c->is->r as $rr)$v.=(string)$rr->t;}$values[$col]=trim($v);}
-            if($values['A']===''&&$values['B']==='')continue;
-            $matches=$lookup[$this->boq_name_key($values['A'])]??[];
-            if($values['A']===''){$errors[]='Row '.$n.': Enter Item Name';continue;}
-            if($values['B']===''||!is_numeric($values['B'])||(!is_finite((float)$values['B'])||(float)$values['B']<=0)){$errors[]='Row '.$n.': Invalid BOQ Qty';continue;}
-            $id=count($matches)===1?(int)$matches[0]['id']:0;
-            $out[]=['item_id'=>$id,'item_name'=>$values['A'],'boq_qty'=>(float)$values['B']];
+        $out=[];$cols=null;
+        foreach($xml->sheetData->row as $row){
+            $values=[];$formulas=[];$errors=[];
+            foreach($row->c as $c){$col=preg_replace('/[0-9]/','',(string)$c['r']);$v=(string)$c->v;$t=(string)$c['t'];if($t==='s')$v=$ss[(int)$v]??'';elseif($t==='inlineStr'){$v=(string)$c->is->t;foreach($c->is->r as $rr)$v.=(string)$rr->t;}$values[$col]=trim($v);if(isset($c->f))$formulas[$col]=true;if($t==='e')$errors[$col]=true;}
+            if(!$cols){
+                if(!array_filter($values,static function($v){return $v!=='';}))continue;
+                $cols=[];foreach($values as $col=>$v){if(preg_match('/^(item|item name|material|material name)$/i',$v))$cols['item']=$col;elseif(preg_match('/^(boq qty|boq quantity|quantity|qty)$/i',$v))$cols['qty']=$col;elseif(preg_match('/^(unit|unit name|uom|unit of measure|unit \(auto\))$/i',$v))$cols['unit']=$col;}
+                if(!isset($cols['item'],$cols['qty']))throw new Exception('Use the BOQ template with Item and BOQ Qty columns.');continue;
+            }
+            $name=$values[$cols['item']]??'';$qty=$values[$cols['qty']]??'';$uc=$cols['unit']??'';$unit=$values[$uc]??'';
+            if($name===''&&$qty==='')continue;
+            if(isset($errors[$uc]))throw new Exception('Fix the Excel error in Unit.');
+            if(isset($formulas[$uc])&&$unit==='Unit unavailable')$unit='';
+            $out[]=['item_name'=>$name,'boq_qty'=>$qty,'unit_name'=>$unit,'unit_is_formula'=>isset($formulas[$uc]),'excel_row'=>(int)$row['r']];
+            if(count($out)>1000)throw new Exception('Maximum 1000 items allowed.');
         }
-        if($errors)throw new Exception(implode('; ',array_slice($errors,0,8)));
-        if(!$out)throw new Exception('No filled item rows found');return $out;
+        if(!$out)throw new Exception('No filled item rows found.');return $out;
     }
-
 
     private function ensure_boq_requisition_source_column() {
         global $wpdb;
@@ -3707,6 +3804,15 @@ final class BSM_Site_Management {
             foreach($required_fields as $f=>$label){
                 if(!isset($data[$f]) || trim((string)$data[$f])==='') wp_send_json_error(['message'=>$label.' is required']);
             }
+        }
+        if($key==='units'){
+            $data['unit_name']=trim(preg_replace('/[\s\p{Z}]+/u',' ',sanitize_text_field((string)($data['unit_name']??''))));
+            if($data['unit_name']==='')wp_send_json_error(['message'=>'Unit Name is required.']);
+            try{$unit_name_lock=$this->ops_lock('unit_names');}catch(Throwable $error){wp_send_json_error(['message'=>$error->getMessage()]);}
+            register_shutdown_function(static function()use($wpdb,$unit_name_lock){$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$unit_name_lock));});
+            $unit_names=$wpdb->get_col($wpdb->prepare("SELECT unit_name FROM {$this->prefix}units WHERE id<>%d",$id));
+            if($wpdb->last_error)wp_send_json_error(['message'=>'Unable to check existing Unit Names.']);
+            foreach((array)$unit_names as $existing_name)if($this->boq_name_key($existing_name)===$this->boq_name_key($data['unit_name']))wp_send_json_error(['message'=>'This Unit Name already exists.']);
         }
         if ($key === 'items') {
             unset($data['opening_qty'], $data['opening_rate']);
