@@ -1909,7 +1909,7 @@ async function loadList(key){
   const cfg=App.configs[key], data=currentListRequest(key,false);
   const r=await ajax('bsm_list',data); if(!r.success){$('#bsm-list').html('<div class="bsm-empty">Unable to load.</div>');return;}
   const rows=r.data.rows||[],showSerial=key!=='material_requisitions'; let h=`<div class="bsm-table-wrap"><table><thead><tr>${showSerial?'<th>Sl</th>':''}${cfg.columns.map(c=>`<th class="${c.type==='money'||c.type==='number'||c.type==='percent'?'num':''}">${esc(c.label)}</th>`).join('')}<th>Action</th></tr></thead><tbody>`;
-  rows.forEach((row,i)=>{let actions='';if(!(key==='vendor_payments'&&row._source==='contractor')){const edit=`<button class="bsm-action-edit" data-id="${row.id}" data-allowed="${row._can_edit!==0?1:0}" data-message="${esc(row._edit_message||'This record cannot be edited.')}" title="Edit">✎</button>`;const del=`<button class="bsm-action-delete" data-id="${row.id}" data-allowed="${row._can_delete!==0?1:0}" data-message="${esc(row._delete_message||'This record cannot be deleted.')}" title="Delete"><img class="bsm-delete-icon" src="${BSM.deleteIcon}" alt="Delete"></button>`;const slip=key==='material_dispatches'?`<button type="button" class="bsm-pdf-link bsm-action-dispatch-slip" data-id="${row.id}" title="Download Dispatch Slip PDF" aria-label="Download Dispatch Slip PDF"><svg class="bsm-pdf-icon" viewBox="0 0 32 36" aria-hidden="true"><path d="M6.5 1.5h12l7 7v25H6.5z" fill="#fff" stroke="#ef2020" stroke-width="2" stroke-linejoin="round"/><path d="M18.5 1.5v7h7" fill="none" stroke="#ef2020" stroke-width="2" stroke-linejoin="round"/><rect x="3" y="19" width="26" height="11" rx="2" fill="#ef2020"/><text x="16" y="27.1" text-anchor="middle" font-size="8.3" font-weight="700" font-family="Arial,Helvetica,sans-serif" fill="#fff">PDF</text></svg></button>`:'';actions=edit+slip+del+(key==='material_requisitions'?procurementHistoryButton('requisition',row.id):'')+(key==='sites'&&BSM.notificationAdmin?`<button type="button" class="bsm-btn nt-site-test" data-id="${row.id}" title="Test WhatsApp Group">Test WhatsApp</button>`:'');}let rowClass='',rowAttrs='';if(key==='labour_attendance'){rowClass=' class="bsm-labour-attendance-row"';rowAttrs=` data-id="${Number(row.id)}" tabindex="0" style="cursor:pointer" title="Open attendance"`;}else if(key==='material_requisitions'){rowClass=' class="bsm-requisition-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view requisition items"`;}else if(key==='material_dispatches'){rowClass=' class="bsm-dispatch-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view dispatch items"`;}else if(key==='site_receipts'){rowClass=' class="bsm-site-receipt-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view receipt items"`;}else if(key==='site_consumptions'){rowClass=' class="bsm-consumption-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view consumption items"`;}else if(key==='material_returns'){rowClass=' class="bsm-material-return-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view return items"`;}h+=`<tr${rowClass}${rowAttrs}>${showSerial?`<td>${(r.data.page-1)*20+i+1}</td>`:''}${cfg.columns.map(c=>`<td class="${c.type==='money'||c.type==='number'||c.type==='percent'?'num':''}">${renderCell(row,c)}</td>`).join('')}<td class="bsm-actions">${actions}</td></tr>`;});
+  rows.forEach((row,i)=>{let actions='';if(!(key==='vendor_payments'&&row._source==='contractor')){const edit=`<button class="bsm-action-edit" data-id="${row.id}" data-allowed="${row._can_edit!==0?1:0}" data-message="${esc(row._edit_message||'This record cannot be edited.')}" title="Edit">✎</button>`;const del=`<button class="bsm-action-delete" data-id="${row.id}" data-allowed="${row._can_delete!==0?1:0}" data-message="${esc(row._delete_message||'This record cannot be deleted.')}" title="Delete"><img class="bsm-delete-icon" src="${BSM.deleteIcon}" alt="Delete"></button>`;const slip=key==='material_dispatches'?`<button type="button" class="bsm-pdf-link bsm-action-dispatch-slip" data-id="${row.id}" title="Download Dispatch Slip PDF" aria-label="Download Dispatch Slip PDF"><svg class="bsm-pdf-icon" viewBox="0 0 32 36" aria-hidden="true"><path d="M6.5 1.5h12l7 7v25H6.5z" fill="#fff" stroke="#ef2020" stroke-width="2" stroke-linejoin="round"/><path d="M18.5 1.5v7h7" fill="none" stroke="#ef2020" stroke-width="2" stroke-linejoin="round"/><rect x="3" y="19" width="26" height="11" rx="2" fill="#ef2020"/><text x="16" y="27.1" text-anchor="middle" font-size="8.3" font-weight="700" font-family="Arial,Helvetica,sans-serif" fill="#fff">PDF</text></svg></button>`:'';actions=(key==='material_requisitions'?requisitionViewButton(row.id)+(Number(row._can_edit)===1?edit:'')+(Number(row._can_delete)===1?del:'')+procurementHistoryButton('requisition',row.id):edit+slip+del)+(key==='sites'&&BSM.notificationAdmin?`<button type="button" class="bsm-btn nt-site-test" data-id="${row.id}" title="Test WhatsApp Group">Test WhatsApp</button>`:'');}let rowClass='',rowAttrs='';if(key==='labour_attendance'){rowClass=' class="bsm-labour-attendance-row"';rowAttrs=` data-id="${Number(row.id)}" tabindex="0" style="cursor:pointer" title="Open attendance"`;}else if(key==='material_requisitions'){rowClass=' class="bsm-requisition-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view requisition items"`;}else if(key==='material_dispatches'){rowClass=' class="bsm-dispatch-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view dispatch items"`;}else if(key==='site_receipts'){rowClass=' class="bsm-site-receipt-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view receipt items"`;}else if(key==='site_consumptions'){rowClass=' class="bsm-consumption-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view consumption items"`;}else if(key==='material_returns'){rowClass=' class="bsm-material-return-row"';rowAttrs=` data-id="${row.id}" tabindex="0" aria-expanded="false" title="Click to view return items"`;}h+=`<tr${rowClass}${rowAttrs}>${showSerial?`<td>${(r.data.page-1)*20+i+1}</td>`:''}${cfg.columns.map(c=>`<td class="${c.type==='money'||c.type==='number'||c.type==='percent'?'num':''}">${renderCell(row,c)}</td>`).join('')}<td class="bsm-actions">${actions}</td></tr>`;});
   if(!rows.length)h+=`<tr><td colspan="${cfg.columns.length+(showSerial?2:1)}" class="bsm-empty">No records found.</td></tr>`;h+='</tbody></table></div>';
   if(r.data.pages>1)h+=`<div class="bsm-pagination"><button class="bsm-btn page-prev" ${r.data.page<=1?'disabled':''}>Previous</button><span>Page ${r.data.page} of ${r.data.pages}</span><button class="bsm-btn page-next" ${r.data.page>=r.data.pages?'disabled':''}>Next</button></div>`;
   $('#bsm-list').html(h);
@@ -2030,7 +2030,7 @@ async function openForm(key,id=0,{showModal=true}={}){
   // Set the active form module BEFORE module-specific initializers run.
   // Site Consumption stock loading checks this value and otherwise exits early.
   $('#bsm-form').attr('data-module',key).data('module',key);
-  let row={}; if(id){const r=await ajax('bsm_get',{module:key,id});if(!r.success)return showToast(r.data?.message||'Not found',true);row=r.data;}
+  let row={}; if(id){const r=await ajax('bsm_get',{module:key,id});if(!r.success)return showToast(r.data?.message||'Not found',true);row=r.data;if(key==='material_requisitions'&&Number(row._can_edit)!==1)return showRequisitionView(row);}
   $('#bsm-form-fields').removeClass('bsm-approval-summary bsm-requisition-summary bsm-dispatch-summary bsm-contractor-summary'); $('#bsm-modal-title').text((id?'Edit ':'Add ')+cfg.title.replace(/s$/,'')); const formFields=(!id&&(masterModules.includes(key)||key==='material_requisitions'))?cfg.fields.filter(f=>f.name!=='status'):cfg.fields; $('#bsm-form-fields').html(formFields.map(f=>fieldHtml(f,row[f.name]??defaultValue(f))).join(''));
   if(key==='site_consumptions'){
     const entryBy=id?(row.created_by_name||BSM.currentUser?.name||''):(BSM.currentUser?.name||'');
@@ -2073,7 +2073,7 @@ async function openForm(key,id=0,{showModal=true}={}){
   if(key==='material_requisitions'){
     $('#bsm-form-fields').addClass('bsm-requisition-summary');
     const requesterId=id?(row.requested_by||''):(BSM.currentUser?.plugin_id||'');
-    const requesterName=id?((App.options.users||[]).find(x=>String(x.id)===String(requesterId))?.label||''):(BSM.currentUser?.name||'');
+    const requesterName=id?(row.requested_by_name||(App.options.users||[]).find(x=>String(x.id)===String(requesterId))?.label||''):(BSM.currentUser?.name||'');
     const $req=$('#bsm-form-fields select[name="requested_by"]');
     if($req.length){
       $req.val(String(requesterId)).prop('disabled',true).trigger('change');
@@ -2120,6 +2120,7 @@ async function openForm(key,id=0,{showModal=true}={}){
     renderItems(cfg,attendanceRows);
     refreshLabourAttendanceRows();
   } else if(cfg.items) renderItems(cfg,row._items||[]); else $('#bsm-line-items').empty();
+  if(key==='material_requisitions'&&id)await refreshRequisitionBoqItems();
   if(key==='items'){
     await ensureOptions(['vendors'],true);
     if($('#bsm-form').data('module')!=='items'||String(App.editId)!==String(id))return;
@@ -2190,26 +2191,26 @@ let requisitionBoqItems = new Map();
 let requisitionBoqSite = '';
 let requisitionBoqRevision = 0;
 function applyRequisitionBoqRow($row){
-  if($('#bsm-form').data('module')!=='material_requisitions'||App.current!=='requisition_form') return;
+  if($('#bsm-form').data('module')!=='material_requisitions'||!['requisition_form','material_requisitions'].includes(App.current)) return;
   const $select=$row.find('select[name="item_id"]');
   if(!$select.length)return;
   const chosen=String($select.val()||'');
   $select.find('option').prop('disabled',false);
   const selected=String($select.val()||'');
   const row=requisitionBoqItems.get(selected);
-  $row.find('.bsm-display-boq_qty_display').val(row && Number.isFinite(Number(row.qty)) ? Number(row.qty).toFixed(2) : '');
+  $row.find('.bsm-display-boq_qty_display').val(row && row.qty!=null && Number.isFinite(Number(row.qty)) ? Number(row.qty).toFixed(2) : '');
   $row.find('.bsm-display-already_req_qty_display').val(row && Number.isFinite(Number(row.already)) ? Number(row.already).toFixed(2) : '');
   bsmRefreshSearchableSelect($select[0]);
   if(chosen!==selected)autoSelectUnitFromItem($row);
 }
 async function refreshRequisitionBoqItems(){
-  if($('#bsm-form').data('module')!=='material_requisitions'||App.current!=='requisition_form')return;
+  if($('#bsm-form').data('module')!=='material_requisitions'||!['requisition_form','material_requisitions'].includes(App.current))return;
   const site=String($('#bsm-form-fields select[name="site_id"]').val()||'');
   const revision=++requisitionBoqRevision;
   requisitionBoqSite=site;
   requisitionBoqItems=new Map();
   if(site){
-    const response=await ajax('bsm_requisition_boq_items',{site_id:site});
+    const response=await ajax('bsm_requisition_boq_items',{site_id:site,requisition_id:App.current==='material_requisitions'?App.editId:0});
     if(revision!==requisitionBoqRevision)return;
     if(response.success){
       (response.data.items||[]).forEach(row=>requisitionBoqItems.set(String(row.item_id),{qty:row.boq_qty,already:row.already_req_qty}));
@@ -2270,7 +2271,12 @@ function addLine(cfg,it={}){
     return f.type==='hidden'?fieldHtml(f,it[f.name]??''):`<td class="bsm-col-${esc(f.name)}">${fieldHtml(Object.assign({},f,{label:''}),it[f.name]??'').replace('<label class="">','<label class="line-field">').replace('</label>','</label>')}</td>`;
   }).join('')+consumptionDocumentCell+(hasActionColumn?'<td class="bsm-line-actions"><button type="button" class="bsm-add-line-inline" title="Add Row">+</button><button type="button" class="bsm-remove-line" title="Remove Row">×</button></td>':'')+'</tr>';
   $('#bsm-lines-body').append(h);const $tr=$('#bsm-lines-body .bsm-line').last();
-  if(cfg===App.configs.material_requisitions){ applyRequisitionBoqRow($tr); bsmResizeRequisitionRemarks($tr.find('textarea[name="remarks"]')[0]); }
+  if(cfg===App.configs.material_requisitions){
+    for(const [field,value,name] of [['item_id',it.item_id,it.item_name],['unit_id',it.unit_id,it.unit_name]]){
+      const $select=$tr.find('select[name="'+field+'"]');if(value&&!$select.find('option').toArray().some(o=>String(o.value)===String(value))){$select.append($('<option>').val(String(value)).text(name||('Unavailable #'+value)));$select.val(String(value));}
+    }
+    applyRequisitionBoqRow($tr); bsmResizeRequisitionRemarks($tr.find('textarea[name="remarks"]')[0]);
+  }
   bsmEnhanceSearchableSelects($tr[0]);
   const isSalesLine=(cfg===App.configs.quotations||cfg===App.configs.tax_invoices);
   if(isSalesLine)bsmSetSalesGstValue($tr,it.gst_rate);
@@ -3363,6 +3369,23 @@ async function saveQuickMaster(){
 
 function filterVisibleRows(rows,fields,q){q=String(q||'').trim().toLowerCase();if(!q)return rows;return rows.filter(row=>fields.map(f=>{let v=typeof f==='function'?f(row):row[f];return String(v??'').toLowerCase();}).join(' | ').includes(q));}
 
+function requisitionViewButton(id){return `<button type="button" class="bsm-requisition-view" data-id="${Number(id)}" title="View Requisition" aria-label="View Requisition" style="border:0;background:transparent;cursor:pointer;vertical-align:middle;padding:4px;color:#164e89"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button>`;}
+function requisitionReadOnlyItems(items){
+  const fmt=v=>v==null||v===''?'—':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+  const rows=(items||[]).map(it=>`<tr><td>${esc(it.item_name||('Unavailable item #'+it.item_id))}</td><td class="num">${fmt(it.boq_qty)}</td><td class="num">${fmt(it.already_req_qty)}</td><td class="num">${fmt(it.requested_qty)}</td><td>${esc(it.unit_name||'—')}</td><td class="num">${fmt(it.approved_qty)}</td><td class="num">${fmt(it.rejected_qty)}</td><td>${esc(it.remarks||'—')}</td></tr>`).join('');
+  return '<div class="bsm-table-wrap"><table><thead><tr><th>Item</th><th class="num">BOQ Qty</th><th class="num">Already Req. Qty</th><th class="num">Req. Qty</th><th>Unit</th><th class="num">Approved Qty</th><th class="num">Rejected Qty</th><th>Remarks</th></tr></thead><tbody>'+(rows||'<tr><td colspan="8" class="bsm-empty">No items found.</td></tr>')+'</tbody></table></div>';
+}
+function showRequisitionView(row){
+  $('#bsm-requisition-view-dialog').remove();
+  const previousFocus=document.activeElement,dialog=document.createElement('div');dialog.id='bsm-requisition-view-dialog';dialog.className='bsm-modal';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','bsm-requisition-view-title');
+  const status=String(row.status||'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+  const details=[['Requisition No.',row.requisition_no],['Site',row.site_name],['Requisition Date',dateFmt(row.requisition_date)],['Required Date',dateFmt(row.required_date)],['Requested By',row.requested_by_name],['Status',status]];
+  const $dialog=$(dialog).html(`<div class="bsm-modal-panel" style="max-height:90vh;overflow:auto"><div class="bsm-modal-head"><h2 id="bsm-requisition-view-title">View Requisition</h2><button type="button" class="bsm-icon-btn bsm-requisition-view-close" aria-label="Close">×</button></div><div class="bsm-form-grid bsm-requisition-summary" style="padding:16px">${details.map(([label,value])=>`<label><span class="bsm-field-label">${esc(label)}</span><span style="display:block;padding:10px 0;font-weight:500;overflow-wrap:anywhere">${esc(value||'—')}</span></label>`).join('')}</div><div style="padding:0 16px 12px"><div class="bsm-lines-head"><h3>Items</h3></div>${requisitionReadOnlyItems(row._items)}</div><div class="bsm-form-actions"><button type="button" class="bsm-btn bsm-requisition-view-close">Close</button></div></div>`);
+  const close=()=>{$dialog.remove();previousFocus?.focus();};
+  $dialog.find('.bsm-requisition-view-close').on('click',close);$dialog.on('click',function(e){if(e.target===this)close();});$dialog.on('keydown',function(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const $focus=$dialog.find('button:visible:enabled');if(e.shiftKey&&document.activeElement===$focus[0]){e.preventDefault();$focus.last().focus();}else if(!e.shiftKey&&document.activeElement===$focus.last()[0]){e.preventDefault();$focus.first().focus();}}});
+  (document.querySelector('.bsm-app')||document.body).appendChild(dialog);$dialog.find('.bsm-requisition-view-close').first().focus();
+}
+$(document).on('click','.bsm-requisition-view',async function(e){e.stopPropagation();try{const r=await ajax('bsm_get',{module:'material_requisitions',id:Number($(this).data('id'))});if(!r.success)return showToast(r.data?.message||'Unable to load requisition.',true);showRequisitionView(r.data);}catch(e){showToast(e.responseJSON?.data?.message||'Unable to load requisition.',true);}});
 function requisitionItemDetailsHtml(items){
   const rows=items||[];
   const num=v=>Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:2});
@@ -3379,9 +3402,9 @@ async function toggleRequisitionDetails($row){
   const colspan=$row.children('td').length;
   const $detail=$(`<tr class="bsm-requisition-details-row"><td colspan="${colspan}"><div class="bsm-loading">Loading items…</div></td></tr>`);
   $row.after($detail).attr('aria-expanded','true').addClass('is-expanded');
-  const r=await ajax('bsm_requisition_approval_get',{id});
+  const r=await ajax('bsm_get',{module:'material_requisitions',id});
   if(!r.success){$detail.find('td').html('<div class="bsm-empty">Unable to load requisition items.</div>');return;}
-  $detail.find('td').html(requisitionItemDetailsHtml(r.data?._items||[]));
+  $detail.find('td').html(requisitionReadOnlyItems(r.data?._items||[]));
 }
 
 async function togglePendingApprovalDetails($row){
