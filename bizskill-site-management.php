@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Management
  * Description: Site requisitions, purchase orders, direct site receipts, inventory, contractors and payments management.
- * Version: 0.0.193
+ * Version: 0.0.194
  * Author: BizSkill
  */
 
@@ -20,7 +20,7 @@ final class BSM_Site_Management {
     use BSM_Site_Procurement;
     use BSM_Application_Scope;
     use BSM_Approved_Supplier_Rates;
-    const VERSION = '0.0.193';
+    const VERSION = '0.0.194';
     const PAGE_SLUG = 'site-management';
 
     private static $instance = null;
@@ -6899,8 +6899,20 @@ final class BSM_Site_Management {
         wp_send_json_success(['rows'=>$rows,'total'=>$total,'page'=>$page,'pages'=>$export?1:max(1,(int)ceil($total/20))]);
     }
 
-    public function ajax_office_attendance_day(){
+    // Only admins may access everyone. All other users must be tied to an active
+    // application user and explicitly permitted to access the requested view.
+    private function office_attendance_scope($view){
         $this->verify_ajax();
+        $this->sp_access([$view]);
+        if($this->nt_admin())return 0;
+        global $wpdb;
+        $id=(int)$wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->prefix}users WHERE wp_user_id=%d AND status='active' LIMIT 1",get_current_user_id()));
+        if(!$id)wp_send_json_error(['message'=>'Your account is not linked to an active employee.'],403);
+        return $id;
+    }
+
+    public function ajax_office_attendance_day(){
+        $self=$this->office_attendance_scope('office_daily_attendance');
         $this->migrate_office_attendance_table();
         global $wpdb; $p=$this->prefix;
         $date=sanitize_text_field($_POST['date']??'');
@@ -6911,31 +6923,35 @@ final class BSM_Site_Management {
         $base_select.=$has_image_url?",COALESCE(a.image_url,'') image_url":",'' image_url";
         $base_select.=$has_image_name?",COALESCE(a.image_name,'') image_name":",'' image_name";
         $join=" FROM {$p}users u LEFT JOIN {$p}designations d ON d.id=u.designation_id LEFT JOIN {$p}office_attendance a ON a.user_id=u.id AND a.attendance_date=%s";
-        $rows=$wpdb->get_results($wpdb->prepare($base_select.$join." WHERE LOWER(TRIM(COALESCE(u.status,'active')))='active' AND u.attendance_applicable=1 ORDER BY u.name,u.id",$date),ARRAY_A);
-        if(!$rows){
-            $rows=$wpdb->get_results($wpdb->prepare($base_select.$join." WHERE LOWER(TRIM(COALESCE(u.status,'active')))='active' ORDER BY u.name,u.id",$date),ARRAY_A);
-        }
-        if(!$rows){
-            $rows=$wpdb->get_results($wpdb->prepare($base_select.$join." ORDER BY u.name,u.id",$date),ARRAY_A);
+        $where=" WHERE LOWER(TRIM(COALESCE(u.status,'active')))='active' AND u.attendance_applicable=1";
+        $args=[$date];
+        if($self){$where.=' AND u.id=%d';$args[]=$self;}
+        $rows=$wpdb->get_results($wpdb->prepare($base_select.$join.$where." ORDER BY u.name,u.id",$args),ARRAY_A)?:[];
+        // Never fall back to a company-wide list for an employee.
+        if(!$self&&!$rows){
+            $rows=$wpdb->get_results($wpdb->prepare($base_select.$join." WHERE LOWER(TRIM(COALESCE(u.status,'active')))='active' ORDER BY u.name,u.id",$date),ARRAY_A)?:[];
         }
         foreach($rows as &$attendance_row){if($this->ops_holiday_dates((int)$attendance_row['user_id'],$date,$date))$attendance_row['attendance_status']='H';}unset($attendance_row);
         wp_send_json_success(['date'=>$date,'rows'=>$rows]);
     }
 
     public function ajax_office_attendance_save(){
-        $this->verify_ajax();
+        $self=$this->office_attendance_scope('office_daily_attendance');
         $this->migrate_office_attendance_table();
         global $wpdb; $p=$this->prefix;
         $date=sanitize_text_field($_POST['date']??'');
         if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',$date)) wp_send_json_error(['message'=>'Please select a valid date.']);
         $rows=json_decode(stripslashes($_POST['rows']??'[]'),true);
         if(!is_array($rows) || !$rows) wp_send_json_error(['message'=>'No attendance rows found.']);
-        $eligible=array_map('intval',$wpdb->get_col("SELECT id FROM {$p}users WHERE LOWER(TRIM(COALESCE(status,'active')))='active' AND attendance_applicable=1"));
-        if(!$eligible){
-            $eligible=array_map('intval',$wpdb->get_col("SELECT id FROM {$p}users WHERE LOWER(TRIM(COALESCE(status,'active')))='active'"));
-        }
-        if(!$eligible){
-            $eligible=array_map('intval',$wpdb->get_col("SELECT id FROM {$p}users"));
+        // Reject a forged or mixed-employee submission before any record is written.
+        if($self){
+            if(count($rows)!==1 || !is_array(reset($rows)) || (int)(reset($rows)['user_id']??0)!==$self)
+                wp_send_json_error(['message'=>'You may mark only your own attendance.'],403);
+            $eligible=array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT id FROM {$p}users WHERE id=%d AND status='active' AND attendance_applicable=1",$self)));
+            if(!$eligible)wp_send_json_error(['message'=>'Attendance is not applicable to your account.'],403);
+        }else{
+            $eligible=array_map('intval',$wpdb->get_col("SELECT id FROM {$p}users WHERE LOWER(TRIM(COALESCE(status,'active')))='active' AND attendance_applicable=1"));
+            if(!$eligible)$eligible=array_map('intval',$wpdb->get_col("SELECT id FROM {$p}users WHERE LOWER(TRIM(COALESCE(status,'active')))='active'"));
         }
         $eligible_set=array_fill_keys($eligible,true); $saved=0; $uid=get_current_user_id(); $now=current_time('mysql');
         require_once ABSPATH.'wp-admin/includes/file.php';
@@ -6966,12 +6982,16 @@ final class BSM_Site_Management {
     }
 
     public function ajax_office_attendance_master(){
-        $this->verify_ajax();
+        $self=$this->office_attendance_scope('office_attendance_master');
         global $wpdb; $p=$this->prefix;
         $page=max(1,(int)($_POST['page']??1));$export_all=!empty($_POST['export_all']);$per=$export_all?0:20;$offset=$export_all?0:(($page-1)*20);
         $search=sanitize_text_field($_POST['search']??'');$date_from=sanitize_text_field($_POST['date_from']??'');$date_to=sanitize_text_field($_POST['date_to']??'');$user_id=(int)($_POST['user_id']??0);$status=strtoupper(sanitize_text_field($_POST['status']??''));
         $holiday_status="CASE WHEN EXISTS(SELECT 1 FROM {$p}holidays h WHERE h.holiday_date=a.attendance_date) THEN 'H' ELSE a.attendance_status END";
         $where='1=1';$args=[];
+        if($self){
+            if($user_id && $user_id!==$self)wp_send_json_error(['message'=>'You may view only your own attendance.'],403);
+            $user_id=$self;
+        }
         if($date_from){$where.=' AND a.attendance_date>=%s';$args[]=$date_from;} if($date_to){$where.=' AND a.attendance_date<=%s';$args[]=$date_to;} if($user_id){$where.=' AND a.user_id=%d';$args[]=$user_id;} if(in_array($status,['P','A','H'],true)){$where.=" AND ($holiday_status)=%s";$args[]=$status;}
         if($search!==''){$n='%'.$wpdb->esc_like($search).'%';$where.=" AND (u.name LIKE %s OR COALESCE(d.designation_name,u.designation,'') LIKE %s OR a.attendance_status LIKE %s)";$args[]=$n;$args[]=$n;$args[]=$n;}
         $from=" FROM {$p}office_attendance a INNER JOIN {$p}users u ON u.id=a.user_id LEFT JOIN {$p}designations d ON d.id=u.designation_id WHERE $where";
